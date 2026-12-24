@@ -1,0 +1,83 @@
+# ==============================================================================
+# Gradle & Build Outputs
+# ==============================================================================
+.gradle/
+**/build/
+build/
+.kotlin/
+.gradle-test-kit/
+gradle-app.setting
+
+# ==============================================================================
+# Local Configuration & Secrets
+# ==============================================================================
+local.properties
+signing.properties
+secrets.properties
+*.env
+*.env.*
+google-services.json
+firebase.json
+
+# ==============================================================================
+# Android Artifacts & Signings
+# ==============================================================================
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+*.ids
+*.log
+*.jks
+*.keystore
+*.pepk
+captures/
+.cxx/
+.externalNativeBuild/
+
+# ==============================================================================
+# IDEs & Editors
+# ==============================================================================
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# VS Code & Fleet
+.vscode/
+.fleet/
+
+# Eclipse & NetBeans
+.classpath
+.project
+.settings/
+nbproject/
+build.xml
+
+# ==============================================================================
+# AI Assistants & Indexing Caches
+# ==============================================================================
+.gemini/
+.antigravity/
+.codebase-memory/
+.claude/
+.copilot/
+
+# ==============================================================================
+# OS / System Files & Temporary Buffers
+# ==============================================================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+*~
+*.swp
+*.swo
+*.tmp
+*.bak

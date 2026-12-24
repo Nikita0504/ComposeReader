@@ -1,0 +1,57 @@
+package com.dev.composereader.compose
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import com.dev.composereader.core.model.Book
+import com.dev.composereader.core.model.Locator
+
+/**
+ * Creates and remembers a [ReaderState] across recompositions and configuration changes.
+ */
+@Composable
+public fun rememberReaderState(
+    initialLocator: Locator = Locator(),
+): ReaderState {
+    return rememberSaveable(saver = ReaderState.Saver) {
+        ReaderState(initialLocator)
+    }
+}
+
+/**
+ * Hosts a renderer selected from [registry] for [book].
+ */
+@Composable
+public fun ReaderHost(
+    book: Book,
+    registry: ReaderRegistry,
+    modifier: Modifier = Modifier,
+    state: ReaderState = rememberReaderState(),
+    style: ReaderStyle = ReaderStyle(),
+) {
+    val renderer: BookRenderer<Book>? = remember(book, registry) { registry.findRenderer(book) }
+
+    if (renderer == null) {
+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = "No renderer for book: ${book::class.simpleName}",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        return
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    renderer.Render(
+        book = book,
+        state = state,
+        style = style,
+        modifier = modifier,
+    )
+}

@@ -1,0 +1,87 @@
+ComposeReader: a Jetpack Compose library for reading text books (TXT, FB2, Markdown; PDF later) with lazy, section-based loading. Package root: com.dev.composereader.
+Modules
+
+    core-model - pure Kotlin/JVM. No Android, no Compose. Contains Book, BookMetadata, TocEntry, Locator, BookSource, BookOpener, TextBook, TextBlock, TextSpan.
+
+    txt, fb2, markdown - parsers only. Depend on core-model and nothing else from this repo. Each exposes one public *Opener class.
+
+    compose - Android + Compose. Contains BookRenderer, ReaderRegistry, ReaderHost, ReaderState, ReaderStyle, TextBookRenderer.
+
+    sample - demo app. Never imported by library modules.
+
+Dependency rule: format modules -> core-model <- compose. Format modules must never depend on compose or on each other.
+Commands
+
+    Build all: ./gradlew assembleDebug
+
+    Unit tests (JVM): ./gradlew test
+
+    One module: ./gradlew :txt:test
+
+    Single test: ./gradlew :txt:test --tests "com.dev.composereader.text.txt.TxtSectionIndexerTest"
+
+    Compose UI tests (needs device/emulator): ./gradlew :compose:connectedDebugAndroidTest
+
+    Local publish check: ./gradlew publishToMavenLocal
+
+Run ./gradlew test assembleDebug before saying a task is done. Fix every failure and re-run.
+Architecture rules
+
+    A parser never returns the whole book as one String. Book exposes sectionCount and suspend loadSection(index); build a cheap index on open, read content on demand.
+
+    TXT: index by byte offsets, split only on newline bytes, read with RandomAccessFile.seek. UTF-16 is unsupported.
+
+    TextBlock uses plain String + TextSpan ranges. Never use AnnotatedString or any Compose type in core-model or format modules; the renderer converts spans.
+
+    Locator is font-independent: sectionIndex + character offset. Never store page numbers.
+
+    Formats are registered explicitly: ReaderRegistry(openers = listOf(...), renderers = listOf(...)). No reflection, no ServiceLoader, no auto-discovery.
+
+    Blocking I/O runs on Dispatchers.IO. Parsers must be cancellable and must close every stream/seeker (use {}).
+
+Kotlin style
+
+    explicitApi() is on in library modules: every public declaration needs public and an explicit type.
+
+    Helpers are internal and live in their own top-level files, not nested private classes inside the opener.
+
+    One public class per file; file name = class name. Keep files under ~200 lines.
+
+    No !!. Prefer val, immutable collections, data class, sealed interfaces.
+
+    No Android imports in core-model or format modules.
+
+    Do not add dependencies without asking. Versions live only in gradle/libs.versions.toml.
+
+Compose rules
+
+    Composables are stateless; hoist state (rememberReaderState() pattern). State classes are @Stable/@Immutable.
+
+    Public composables take modifier: Modifier = Modifier as the first optional parameter.
+
+    Do not hardcode MaterialTheme; take colors/fonts from ReaderStyle.
+
+    Use LazyColumn with stable keys for sections; never render a whole book in one Text.
+
+    Collect flows with collectAsStateWithLifecycle.
+
+Testing
+
+    Parsers: JUnit tests on JVM with fixtures in src/test/resources (include windows-1251, BOM, empty file, no trailing newline, CRLF, file larger than the section size).
+
+    Test index boundaries directly (internal classes are visible to tests in the same module).
+
+    Every BookOpener must pass the shared contract test (canOpen, section count > 0, loadSection for every index, close).
+
+    Renderers: Compose UI tests with createComposeRule().
+
+    Bug fix = add a failing test first.
+
+Boundaries
+
+Always: follow the dependency rule, add tests with new code, keep the public API small.
+Ask first: new modules, new dependencies, any change to Book / BookOpener / Locator (public contracts), changing Gradle/AGP/Kotlin versions.
+Never: commit local.properties, keystores or tokens; make helpers public to "make it compile"; catch and swallow exceptions silently; edit generated files; rewrite unrelated code in the same change.
+Done means
+
+Code compiles, ./gradlew test passes, no new public API unless requested, KDoc on every public declaration. Report what you ran and its output.
