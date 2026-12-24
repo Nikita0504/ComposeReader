@@ -1,4 +1,4 @@
-package com.dev.composereader.text.fb2
+package com.dev.composereader.text.fb2.parser
 
 import java.io.Reader
 

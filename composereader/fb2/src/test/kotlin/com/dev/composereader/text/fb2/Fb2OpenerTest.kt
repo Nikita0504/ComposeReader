@@ -94,6 +94,41 @@ public class Fb2OpenerTest {
     }
 
     @Test
+    public fun `reads multiple binary resources from file source`() {
+        runBlocking {
+            val xml = """<?xml version="1.0" encoding="utf-8"?>
+                <FictionBook xmlns:l="http://www.w3.org/1999/xlink">
+                <body><section><image l:href="#first.png"/><image l:href="#second.png"/></section></body>
+                <binary id="first.png" content-type="image/png">aGVsbG8=</binary>
+                <binary id="second.png" content-type="image/png">d29ybGQ=</binary>
+                </FictionBook>""".trimIndent()
+            val file: File = tmp.newFile("binaries.fb2")
+            file.writeText(xml)
+
+            val book: Book = Fb2Opener().open(BookSource.FileSource(file))
+            assertEquals("hello", book.loadResource("first.png")?.toString(Charsets.UTF_8))
+            assertEquals("world", book.loadResource("second.png")?.toString(Charsets.UTF_8))
+            assertNull(book.loadResource("missing.png"))
+            book.close()
+        }
+    }
+
+    @Test
+    public fun `reads binary resources from utf16 source`() {
+        runBlocking {
+            val xml = """<?xml version="1.0" encoding="utf-16"?>
+                <FictionBook xmlns:l="http://www.w3.org/1999/xlink">
+                <body><section><image l:href="#pic.png"/></section></body>
+                <binary id="pic.png" content-type="image/png">aGVsbG8=</binary>
+                </FictionBook>""".trimIndent()
+            val bytes = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + xml.toByteArray(Charsets.UTF_16LE)
+            val book: Book = Fb2Opener().open(BookSource.BytesSource(name = "utf16.fb2", bytes = bytes))
+            assertEquals("hello", book.loadResource("pic.png")?.toString(Charsets.UTF_8))
+            book.close()
+        }
+    }
+
+    @Test
     public fun `malformed binary resource returns null`() {
         runBlocking {
             val bytes = """<?xml version="1.0" encoding="utf-8"?>

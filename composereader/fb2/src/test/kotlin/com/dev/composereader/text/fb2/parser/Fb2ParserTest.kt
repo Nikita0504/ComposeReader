@@ -1,4 +1,4 @@
-﻿package com.dev.composereader.text.fb2
+﻿package com.dev.composereader.text.fb2.parser
 
 import com.dev.composereader.core.model.SpanType
 import com.dev.composereader.core.model.TextBlock
@@ -159,6 +159,16 @@ public class Fb2ParserTest {
             description = """<title-info><coverpage><image l:href="#cover.jpg"/></coverpage></title-info>"""
         )
         assertEquals("cover.jpg", parsed.metadata.coverImageRef)
+    }
+
+    @Test
+    public fun `default section budget splits large flat section into small chunks`() {
+        val body = (1..400).joinToString(separator = "") { "<p>${"x".repeat(100)}</p>" }
+        val parsed = parse("<body>$body</body>")
+        assertTrue(parsed.sections.size >= 10)
+        assertTrue(parsed.sections.all { section ->
+            section.blocks.sumOf { (it as TextBlock.Paragraph).text.length } <= DEFAULT_MAX_SECTION_CHARS + 100
+        })
     }
 
     @Test

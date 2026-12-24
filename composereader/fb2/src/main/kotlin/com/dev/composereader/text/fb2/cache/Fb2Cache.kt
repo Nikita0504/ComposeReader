@@ -1,6 +1,7 @@
-package com.dev.composereader.text.fb2
+package com.dev.composereader.text.fb2.cache
 
 import com.dev.composereader.core.model.TextBlock
+import com.dev.composereader.text.fb2.Fb2CacheKey
 import java.io.Closeable
 import java.io.EOFException
 import java.io.File

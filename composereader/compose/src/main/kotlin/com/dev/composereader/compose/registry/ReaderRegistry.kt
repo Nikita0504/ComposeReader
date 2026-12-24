@@ -1,5 +1,6 @@
-package com.dev.composereader.compose
+package com.dev.composereader.compose.registry
 
+import com.dev.composereader.compose.render.BookRenderer
 import com.dev.composereader.core.model.Book
 import com.dev.composereader.core.model.BookOpener
 import com.dev.composereader.core.model.BookSource

@@ -30,7 +30,7 @@ public class TxtOpener(
 
     override suspend fun open(source: BookSource): Book = withContext(Dispatchers.IO) {
         val txtSource: TxtSource = source.toTxtSource()
-        val sections: List<TxtSection> = TxtSectionIndexer.build(txtSource, sectionSizeBytes)
+        val sections: List<TxtSection> = TxtSectionIndexer.build(txtSource, sectionSizeBytes, charset)
         val title: String? = source.name
             ?.substringBeforeLast('.')
             ?.takeIf { it.isNotBlank() }
@@ -76,6 +76,6 @@ public class TxtOpener(
     }
 
     private companion object {
-        private const val DEFAULT_SECTION_SIZE: Int = 64 * 1024
+        private const val DEFAULT_SECTION_SIZE: Int = 4 * 1024
     }
 }

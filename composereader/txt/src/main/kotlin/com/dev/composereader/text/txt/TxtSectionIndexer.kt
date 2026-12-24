@@ -1,15 +1,18 @@
 package com.dev.composereader.text.txt
 
+import java.nio.charset.Charset
+
 /**
  * Builds byte-offset sections for TXT sources.
  *
- * Boundaries are placed only on newline bytes so multi-byte UTF-8 and windows-1251
- * characters are never split. A section is closed only on a blank-line boundary
- * ([`\n\n`] or [`\r\n\r\n`]) once [targetSize] bytes have been accumulated. If the
- * file contains no blank lines, it remains a single section.
+ * Boundaries are placed on newline bytes so multi-byte UTF-8 and windows-1251 characters
+ * are never split. A section prefers a blank-line boundary once [targetSize] bytes have
+ * been accumulated, falls back to a single newline, and is hard-capped near [targetSize]
+ * even inside one huge line. Multi-byte UTF-8 characters are never split at the hard cap.
  */
 internal object TxtSectionIndexer {
     private const val BUFFER_SIZE: Int = 8 * 1024
+    private const val MAX_CHAR_BYTES: Int = 4
     private val NEWLINE: Byte = '\n'.code.toByte()
     private val CARRIAGE: Byte = '\r'.code.toByte()
 
@@ -34,71 +37,117 @@ internal object TxtSectionIndexer {
 
     /**
      * Scans [source] and returns sections of roughly [targetSize] bytes.
-     * Section boundaries are placed only on blank lines.
+     * Section boundaries prefer blank lines, then single newlines, and finally a
+     * charset-safe hard cut so no section grows unbounded.
      */
-    fun build(source: TxtSource, targetSize: Int): List<TxtSection> {
+    fun build(
+        source: TxtSource,
+        targetSize: Int,
+        charset: Charset = Charsets.UTF_8,
+    ): List<TxtSection> {
         require(targetSize > 0) { "sectionSizeBytes must be positive" }
         if (source.size == 0L) return listOf(TxtSection(offset = 0L, length = 0))
+        val hardCap: Long = targetSize.toLong() + maxOf(targetSize.toLong() / 4L, 4L)
 
         val sections: MutableList<TxtSection> = mutableListOf()
         source.openSeeker().use { seeker: Seeker ->
-            var scanOffset: Long = 0L
             var sectionStart: Long = 0L
+            while (sectionStart < source.size) {
+                var readOffset: Long = sectionStart
+                var pendingLineBreak: Long = -1L
+                var sawLineBreak: Boolean = false
+                var closeOffset: Long = -1L
 
-            while (scanOffset < source.size) {
-                val length: Int = minOf(BUFFER_SIZE.toLong(), source.size - scanOffset).toInt()
-                val bytes: ByteArray = seeker.read(scanOffset, length)
-                var index: Int = 0
-                var consumed: Int = length
+                scanLoop@ while (readOffset < source.size && closeOffset < 0) {
+                    val length: Int = minOf(BUFFER_SIZE.toLong(), source.size - readOffset).toInt()
+                    val bytes: ByteArray = seeker.read(readOffset, length)
+                    var index: Int = 0
+                    var consumed: Int = length
 
-                while (index < bytes.size) {
-                    if (bytes[index] != NEWLINE) {
-                        index++
-                        continue
-                    }
+                    while (index < bytes.size) {
+                        val pos: Long = readOffset + index.toLong()
+                        val sectionBytes: Long = pos - sectionStart
+                        val hardCut: Boolean = sectionBytes >= hardCap ||
+                            (!sawLineBreak && sectionBytes >= targetSize)
+                        if (hardCut) {
+                            if (pendingLineBreak > sectionStart) {
+                                closeOffset = pendingLineBreak
+                                break@scanLoop
+                            }
+                            if (isSafeBoundary(bytes[index], charset)) {
+                                closeOffset = pos
+                                break@scanLoop
+                            }
+                            if (sectionBytes >= hardCap + MAX_CHAR_BYTES) {
+                                closeOffset = pos
+                                break@scanLoop
+                            }
+                            index++
+                            continue
+                        }
 
-                    val boundary: Boundary = boundaryOffset(
-                        bytes = bytes,
-                        newlineIndex = index,
-                        scanOffset = scanOffset,
-                        sourceSize = source.size,
-                    )
+                        if (bytes[index] != NEWLINE) {
+                            index++
+                            continue
+                        }
 
-                    if (boundary !is FoundBoundary) {
-                        consumed = index
-                        break
-                    }
-
-                    // Close the section only on a blank-line boundary once the
-                    // target size is reached. A lone \n does not split a section,
-                    // even if targetSize has already been exceeded.
-                    if (boundary.isParagraph && boundary.offset - sectionStart >= targetSize) {
-                        sections.add(
-                            TxtSection(
-                                offset = sectionStart,
-                                length = (boundary.offset - sectionStart).toInt(),
-                            ),
+                        val boundary: Boundary = boundaryOffset(
+                            bytes = bytes,
+                            newlineIndex = index,
+                            scanOffset = readOffset,
+                            sourceSize = source.size,
                         )
-                        sectionStart = boundary.offset
+                        if (boundary !is FoundBoundary) {
+                            consumed = index
+                            break
+                        }
+
+                        val boundaryEnd: Long = boundary.offset
+                        val sectionSize: Long = boundaryEnd - sectionStart
+                        if (boundary.isParagraph && sectionSize >= targetSize) {
+                            closeOffset = boundaryEnd
+                            break@scanLoop
+                        }
+                        if (!boundary.isParagraph && sectionSize >= targetSize) {
+                            pendingLineBreak = boundaryEnd
+                        }
+                        sawLineBreak = true
+                        val nextIndex: Int = (boundaryEnd - readOffset).toInt()
+                        if (nextIndex >= bytes.size) {
+                            consumed = nextIndex
+                            break
+                        }
+                        index = nextIndex
                     }
-                    index = (boundary.offset - scanOffset).toInt()
+
+                    if (consumed == 0) consumed = 1
+                    readOffset += consumed.toLong()
+
+                    if (closeOffset < 0 && pendingLineBreak > sectionStart &&
+                        readOffset - sectionStart >= hardCap
+                    ) {
+                        closeOffset = pendingLineBreak
+                    }
                 }
 
-                if (consumed == 0) consumed = 1
-                scanOffset += consumed.toLong()
-            }
-
-            if (sectionStart < source.size) {
+                if (closeOffset < 0) closeOffset = source.size
+                if (closeOffset <= sectionStart) break
                 sections.add(
                     TxtSection(
                         offset = sectionStart,
-                        length = (source.size - sectionStart).toInt(),
+                        length = (closeOffset - sectionStart).toInt(),
                     ),
                 )
+                sectionStart = closeOffset
             }
         }
 
         return sections.ifEmpty { listOf(TxtSection(offset = 0L, length = source.size.toInt())) }
+    }
+
+    private fun isSafeBoundary(byte: Byte, charset: Charset): Boolean {
+        if (charset != Charsets.UTF_8) return true
+        return (byte.toInt() and 0xC0) != 0x80
     }
 
     private fun boundaryOffset(

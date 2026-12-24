@@ -1,9 +1,9 @@
-﻿package com.dev.composereader.text.fb2
+﻿package com.dev.composereader.text.fb2.parser
 
 import com.dev.composereader.core.model.BookMetadata
 import com.dev.composereader.core.model.TextBlock
 
-internal const val DEFAULT_MAX_SECTION_CHARS: Int = 40_000
+internal const val DEFAULT_MAX_SECTION_CHARS: Int = 2_500
 
 internal data class Fb2Section(
     val title: String?,

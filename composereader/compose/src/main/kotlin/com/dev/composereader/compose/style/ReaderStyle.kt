@@ -1,4 +1,4 @@
-package com.dev.composereader.compose
+package com.dev.composereader.compose.style
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color

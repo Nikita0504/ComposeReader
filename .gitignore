@@ -65,6 +65,7 @@ build.xml
 .codebase-memory/
 .claude/
 .copilot/
+.freebuff
 
 # ==============================================================================
 # OS / System Files & Temporary Buffers

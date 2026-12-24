@@ -7,6 +7,13 @@ import com.dev.composereader.core.model.BookSource
 import com.dev.composereader.core.model.Locator
 import com.dev.composereader.core.model.TextBook
 import com.dev.composereader.core.model.TocEntry
+import com.dev.composereader.text.fb2.cache.Fb2Cache
+import com.dev.composereader.text.fb2.cache.Fb2CacheWriter
+import com.dev.composereader.text.fb2.cache.Fb2Index
+import com.dev.composereader.text.fb2.cache.Fb2IndexEntry
+import com.dev.composereader.text.fb2.parser.Fb2Parser
+import com.dev.composereader.text.fb2.parser.Fb2Section
+import com.dev.composereader.text.fb2.parser.ParsedFb2
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
@@ -127,11 +134,10 @@ public class Fb2Opener internal constructor(
         return checkNotNull(Fb2Cache.openOrNull(dir, key)) { "FB2 cache is unreadable" }
     }
 
-    private fun resourceLoader(source: BookSource): suspend (String) -> ByteArray? = { ref: String ->
-        withContext(Dispatchers.IO) {
-            source.openStream().use { stream ->
-                Fb2Parser.readBinary(stream, id = ref, newParser = newParser)
-            }
+    private fun resourceLoader(source: BookSource): suspend (String) -> ByteArray? {
+        val loader = Fb2ResourceLoader(source, newParser)
+        return { ref: String ->
+            withContext(Dispatchers.IO) { loader.load(ref) }
         }
     }
 

@@ -1,9 +1,13 @@
-package com.dev.composereader.text.fb2
+package com.dev.composereader.text.fb2.cache
 
 import com.dev.composereader.core.model.BookMetadata
 import com.dev.composereader.core.model.SpanType
 import com.dev.composereader.core.model.TextBlock
 import com.dev.composereader.core.model.TextSpan
+import com.dev.composereader.text.fb2.Fb2CacheKey
+import com.dev.composereader.text.fb2.parser.Fb2Parser
+import com.dev.composereader.text.fb2.parser.Fb2Section
+import com.dev.composereader.text.fb2.parser.PullParserFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

@@ -1,4 +1,4 @@
-package com.dev.composereader.text.fb2
+package com.dev.composereader.text.fb2.cache
 
 import com.dev.composereader.core.model.SpanType
 import com.dev.composereader.core.model.TextBlock

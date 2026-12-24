@@ -1,12 +1,13 @@
-package com.dev.composereader.text.fb2
+package com.dev.composereader.text.fb2.cache
 
 import com.dev.composereader.core.model.BookMetadata
+import com.dev.composereader.text.fb2.Fb2CacheKey
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 
 internal const val FB2_CACHE_MAGIC: Int = 0x46423243
-internal const val FB2_CACHE_VERSION: Int = 1
+internal const val FB2_CACHE_VERSION: Int = 2
 
 internal data class Fb2IndexEntry(
     val offset: Long,

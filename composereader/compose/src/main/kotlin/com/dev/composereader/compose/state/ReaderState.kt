@@ -1,4 +1,4 @@
-package com.dev.composereader.compose
+package com.dev.composereader.compose.state
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
@@ -28,6 +28,16 @@ public class ReaderState(
     public var locator: Locator by mutableStateOf(initialLocator)
         private set
 
+    /** Number of sections in the attached book, or `0` when no book is attached. */
+    public val sectionCount: Int
+        get() = boundSectionCount
+
+    /** Section index of the current [locator]. */
+    public val currentSectionIndex: Int
+        get() = locator.sectionIndex
+
+    private var boundSectionCount: Int = 0
+
     internal val sectionCache: LinkedHashMap<SectionKey, List<TextBlock>> =
         LinkedHashMap<SectionKey, List<TextBlock>>(MAX_CACHED_SECTIONS, 0.75f, true)
 
@@ -36,6 +46,90 @@ public class ReaderState(
      */
     public fun updateLocator(locator: Locator) {
         this.locator = locator
+    }
+
+    /**
+     * Jumps to the section at [sectionIndex] and resets the in-section offset.
+     *
+     * Requires [ReaderHost] to be attached to a book.
+     *
+     * @throws IllegalStateException when no book is attached.
+     * @throws IllegalArgumentException when [sectionIndex] is out of bounds.
+     */
+    public suspend fun goToSection(sectionIndex: Int) {
+        requireBook()
+        require(sectionIndex in 0 until boundSectionCount) {
+            "Section index out of bounds: $sectionIndex"
+        }
+        scrollTo(sectionIndex = sectionIndex, offset = 0)
+    }
+
+    /**
+     * Jumps to [locator.sectionIndex] with the renderer-defined in-section offset.
+     *
+     * Requires [ReaderHost] to be attached to a book.
+     *
+     * @throws IllegalStateException when no book is attached.
+     * @throws IllegalArgumentException when [locator]'s section index is out of bounds.
+     */
+    public suspend fun goTo(locator: Locator) {
+        requireBook()
+        require(locator.sectionIndex in 0 until boundSectionCount) {
+            "Section index out of bounds: ${locator.sectionIndex}"
+        }
+        scrollTo(sectionIndex = locator.sectionIndex, offset = locator.offset.coerceAtLeast(0))
+    }
+
+    /**
+     * Jumps to the next section. Returns `false` when already at the last section
+     * or no book is attached.
+     */
+    public suspend fun nextSection(): Boolean {
+        if (boundSectionCount <= 0) return false
+        val current: Int = currentSectionIndex.coerceIn(0, boundSectionCount - 1)
+        if (current >= boundSectionCount - 1) return false
+        goToSection(current + 1)
+        return true
+    }
+
+    /**
+     * Jumps to the previous section. Returns `false` when already at the first section
+     * or no book is attached.
+     */
+    public suspend fun previousSection(): Boolean {
+        if (boundSectionCount <= 0) return false
+        val current: Int = currentSectionIndex.coerceIn(0, boundSectionCount - 1)
+        if (current <= 0) return false
+        goToSection(current - 1)
+        return true
+    }
+
+    internal fun bindBook(sectionCount: Int) {
+        boundSectionCount = sectionCount.coerceAtLeast(0)
+    }
+
+    internal fun unbindBook() {
+        boundSectionCount = 0
+    }
+
+    private fun requireBook() {
+        check(boundSectionCount > 0) { "ReaderState is not attached to a book" }
+    }
+
+    private suspend fun scrollTo(sectionIndex: Int, offset: Int) {
+        listState.scrollToItem(index = sectionIndex, scrollOffset = offset)
+        val progress: Float? = if (boundSectionCount > 0) {
+            (sectionIndex + 1).toFloat() / boundSectionCount.toFloat()
+        } else {
+            null
+        }
+        updateLocator(
+            Locator(
+                sectionIndex = sectionIndex,
+                offset = offset,
+                progress = progress,
+            ),
+        )
     }
 
     internal fun cachedSection(bookId: Int, sectionIndex: Int): List<TextBlock>? {
@@ -66,7 +160,7 @@ public class ReaderState(
     )
 
     public companion object {
-        private const val MAX_CACHED_SECTIONS: Int = 5
+        private const val MAX_CACHED_SECTIONS: Int = 12
 
         /**
          * Saves and restores [ReaderState] across configuration changes.

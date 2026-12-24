@@ -1,4 +1,4 @@
-package com.dev.composereader.text.fb2
+package com.dev.composereader.text.fb2.parser
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

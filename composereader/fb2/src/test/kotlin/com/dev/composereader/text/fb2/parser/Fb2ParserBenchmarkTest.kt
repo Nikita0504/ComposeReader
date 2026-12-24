@@ -1,7 +1,9 @@
-﻿package com.dev.composereader.text.fb2
+﻿package com.dev.composereader.text.fb2.parser
 
 import com.dev.composereader.core.model.BookSource
 import com.dev.composereader.core.model.TextBlock
+import com.dev.composereader.text.fb2.Fb2Opener
+import com.dev.composereader.text.fb2.defaultCacheKey
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Rule

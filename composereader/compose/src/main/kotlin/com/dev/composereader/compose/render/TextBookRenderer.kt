@@ -1,0 +1,156 @@
+﻿package com.dev.composereader.compose.render
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import com.dev.composereader.compose.state.ReaderState
+import com.dev.composereader.compose.style.ReaderStyle
+import com.dev.composereader.core.model.Book
+import com.dev.composereader.core.model.TextBlock
+import com.dev.composereader.core.model.TextBook
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Renders [TextBook] sections lazily.
+ *
+ * @param onLinkClick Optional callback for non-http link refs (for example FB2 footnotes like `#n1`).
+ */
+public class TextBookRenderer(
+    private val onLinkClick: ((String) -> Unit)? = null,
+) : BookRenderer<TextBook> {
+
+    override fun supports(book: Book): Boolean = book is TextBook
+
+    @Composable
+    override fun Render(
+        book: TextBook,
+        state: ReaderState,
+        style: ReaderStyle,
+        modifier: Modifier,
+    ) {
+        val coverRef: String? = book.metadata.coverImageRef
+        val bookId: Int = remember(book) { System.identityHashCode(book) }
+
+        TrackReadingPosition(book = book, state = state)
+        PrefetchSections(book = book, bookId = bookId, state = state)
+
+        val textColor: Color = style.textColor.takeIf { it != Color.Unspecified }
+            ?: MaterialTheme.colorScheme.onBackground
+        val paragraphStyle: TextStyle = MaterialTheme.typography.bodyLarge.copy(
+            fontSize = style.fontSize,
+            lineHeight = style.lineHeight,
+            color = textColor,
+        )
+
+        val backgroundModifier: Modifier = if (style.backgroundColor != Color.Unspecified) {
+            Modifier.background(style.backgroundColor)
+        } else {
+            Modifier
+        }
+
+        SelectionContainer(modifier = modifier.fillMaxSize().then(backgroundModifier)) {
+            LazyColumn(
+                state = state.listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (book.sectionCount == 0 && coverRef != null) {
+                    item(key = "cover:$coverRef", contentType = "cover") {
+                        BookImage(book = book, bookId = bookId, ref = coverRef, alt = "Cover")
+                    }
+                }
+
+                items(
+                    count = book.sectionCount,
+                    key = { index: Int -> index },
+                    contentType = { "section" },
+                ) { index: Int ->
+                    val cached: List<TextBlock>? = state.cachedSection(bookId = bookId, sectionIndex = index)
+                    val blocks: List<TextBlock>? by produceState<List<TextBlock>?>(
+                        initialValue = cached,
+                        book,
+                        bookId,
+                        index,
+                    ) {
+                        if (value == null) {
+                            value = loadSection(book = book, bookId = bookId, index = index, state = state)
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (index == 0 && coverRef != null) {
+                            BookImage(book = book, bookId = bookId, ref = coverRef, alt = "Cover")
+                        }
+                        val sectionBlocks: List<TextBlock>? = blocks
+                        if (sectionBlocks == null) {
+                            SectionPlaceholder()
+                        } else {
+                            sectionBlocks.forEachIndexed { blockIndex: Int, block: TextBlock ->
+                                val isDuplicateCover: Boolean = coverRef != null && index == 0 && blockIndex == 0 &&
+                                    block is TextBlock.Image && block.ref == coverRef
+                                if (!isDuplicateCover) {
+                                    BlockContent(
+                                        book = book,
+                                        bookId = bookId,
+                                        block = block,
+                                        paragraphStyle = paragraphStyle,
+                                        headingColor = textColor,
+                                        onLinkClick = onLinkClick,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun loadSection(
+        book: TextBook,
+        bookId: Int,
+        index: Int,
+        state: ReaderState,
+    ): List<TextBlock> {
+        val cached: List<TextBlock>? = state.cachedSection(bookId = bookId, sectionIndex = index)
+        if (cached != null) return cached
+
+        val blocks: List<TextBlock> = withContext(Dispatchers.IO) { book.loadSection(index) }
+        state.putSection(bookId = bookId, sectionIndex = index, blocks = blocks)
+        return blocks
+    }
+}
+
+@Composable
+private fun SectionPlaceholder() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp),
+    ) {
+        Text(
+            text = "…",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}

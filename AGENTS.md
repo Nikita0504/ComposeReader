@@ -53,6 +53,23 @@ Kotlin style
 
     Do not add dependencies without asking. Versions live only in gradle/libs.versions.toml.
 
+Package layout
+
+    Package declarations must match the directory layout. Group files by feature/layer into subpackages instead of keeping the module flat.
+
+    compose layout:
+        com.dev.composereader.compose.host - ReaderHost, rememberReaderState
+        com.dev.composereader.compose.registry - ReaderRegistry
+        com.dev.composereader.compose.state - ReaderState
+        com.dev.composereader.compose.style - ReaderStyle
+        com.dev.composereader.compose.render - BookRenderer, TextBookRenderer and internal rendering helpers (blocks, effects, images)
+
+    Internal helpers stay in their own top-level files in the same feature subpackage as their consumer, not in a shared "utils" package.
+
+    New compose files must go into the matching feature subpackage; do not add files to the package root.
+
+    Tests mirror the package layout of the code they test, for example androidTest ...compose.state.ReaderNavigationTest.
+
 Compose rules
 
     Composables are stateless; hoist state (rememberReaderState() pattern). State classes are @Stable/@Immutable.

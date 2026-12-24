@@ -1,4 +1,4 @@
-﻿package com.dev.composereader.text.fb2
+﻿package com.dev.composereader.text.fb2.parser
 
 import com.dev.composereader.core.model.BookMetadata
 import com.dev.composereader.core.model.SpanType
