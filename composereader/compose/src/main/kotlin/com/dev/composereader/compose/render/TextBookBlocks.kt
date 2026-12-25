@@ -11,8 +11,10 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import com.dev.composereader.core.model.SpanType
 import com.dev.composereader.core.model.TextBlock
@@ -26,6 +28,8 @@ internal fun BlockContent(
     block: TextBlock,
     paragraphStyle: TextStyle,
     headingColor: Color,
+    headingFontFamily: FontFamily?,
+    textAlign: TextAlign,
     onLinkClick: ((String) -> Unit)?,
 ) {
     when (block) {
@@ -45,7 +49,12 @@ internal fun BlockContent(
             }
             Text(
                 text = block.text,
-                style = baseStyle.copy(fontWeight = FontWeight.SemiBold, color = headingColor),
+                style = baseStyle.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = headingColor,
+                    fontFamily = headingFontFamily ?: baseStyle.fontFamily,
+                    textAlign = textAlign,
+                ),
             )
         }
 

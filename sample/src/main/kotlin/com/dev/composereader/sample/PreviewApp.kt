@@ -88,11 +88,10 @@ internal fun PreviewApp() {
     var fontSizeSp by rememberSaveable { mutableStateOf(18f) }
     var lineHeightSp by rememberSaveable { mutableStateOf(28f) }
     var sepia by rememberSaveable { mutableStateOf(false) }
-    val style = ReaderStyle(
+    val baseStyle: ReaderStyle = if (sepia) ReaderStyle.Sepia else ReaderStyle()
+    val style: ReaderStyle = baseStyle.copy(
         fontSize = fontSizeSp.sp,
         lineHeight = lineHeightSp.sp,
-        textColor = if (sepia) Color(0xFF3B2F2F) else Color.Unspecified,
-        backgroundColor = if (sepia) Color(0xFFF6EEDC) else Color.Unspecified,
     )
 
     var showStyle by rememberSaveable { mutableStateOf(false) }

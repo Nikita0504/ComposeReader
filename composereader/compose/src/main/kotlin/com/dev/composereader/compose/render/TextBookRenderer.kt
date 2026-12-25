@@ -58,6 +58,9 @@ public class TextBookRenderer(
             fontSize = style.fontSize,
             lineHeight = style.lineHeight,
             color = textColor,
+            fontFamily = style.fontFamily ?: MaterialTheme.typography.bodyLarge.fontFamily,
+            fontWeight = style.fontWeight ?: MaterialTheme.typography.bodyLarge.fontWeight,
+            textAlign = style.textAlign,
         )
 
         val backgroundModifier: Modifier = if (style.backgroundColor != Color.Unspecified) {
@@ -70,8 +73,11 @@ public class TextBookRenderer(
             LazyColumn(
                 state = state.listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(
+                    horizontal = style.horizontalPadding,
+                    vertical = style.verticalPadding,
+                ),
+                verticalArrangement = Arrangement.spacedBy(style.paragraphSpacing),
             ) {
                 if (book.sectionCount == 0 && coverRef != null) {
                     item(key = "cover:$coverRef", contentType = "cover") {
@@ -114,6 +120,8 @@ public class TextBookRenderer(
                                         block = block,
                                         paragraphStyle = paragraphStyle,
                                         headingColor = textColor,
+                                        headingFontFamily = style.fontFamily,
+                                        textAlign = style.textAlign,
                                         onLinkClick = onLinkClick,
                                     )
                                 }

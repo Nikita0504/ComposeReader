@@ -12,6 +12,11 @@ import com.dev.composereader.core.model.TextBlock
 
 /**
  * Mutable UI state for a reader session.
+ *
+ * The state owns the current [locator] and the underlying [listState]. Persist
+ * [locator] per book (for example with [Saver] keyed by a stable book identifier);
+ * the [offset][Locator.offset] is renderer-defined and may be best-effort across
+ * style or layout changes.
  */
 @Stable
 public class ReaderState(
@@ -66,6 +71,10 @@ public class ReaderState(
 
     /**
      * Jumps to [locator.sectionIndex] with the renderer-defined in-section offset.
+     *
+     * The [sectionIndex][Locator.sectionIndex] is the reliable navigation anchor.
+     * The [offset][Locator.offset] is applied as-is and is best-effort when restored
+     * across font, layout, or screen-size changes.
      *
      * Requires [ReaderHost] to be attached to a book.
      *
