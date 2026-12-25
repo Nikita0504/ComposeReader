@@ -22,7 +22,6 @@ internal fun SelectionMenu(
     actions: List<SelectionAction>,
     gapPx: Int,
     onAction: (SelectionAction) -> Unit,
-    onDismiss: () -> Unit,
 ) {
     if (actions.isEmpty()) return
     Popup(
@@ -30,8 +29,11 @@ internal fun SelectionMenu(
             selectionBounds = selectionBounds,
             gapPx = gapPx,
         ),
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true),
+        properties = PopupProperties(
+            focusable = false,
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+        ),
     ) {
         Surface(
             shape = MaterialTheme.shapes.small,

@@ -7,8 +7,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dev.composereader.compose.host.ReaderHost
 import com.dev.composereader.compose.host.rememberReaderState
@@ -211,7 +215,61 @@ public class TextSelectionTest {
     }
 
     @Test
-    public fun tapOutsideSelectionClearsIt() {
+    public fun tapOutsideSelectionKeepsIt() {
+        val book = testBook()
+        lateinit var state: ReaderState
+
+        rule.setContent {
+            val readerState = rememberReaderState()
+            state = readerState
+            ReaderHost(
+                book = book,
+                registry = ReaderRegistry(renderers = listOf(TextBookRenderer())),
+                state = readerState,
+                selectionActions = listOf(SelectionAction(id = "copy", label = "Copy")),
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        rule.waitForIdle()
+        rule.onNodeWithText("Hello world").performTouchInput { longClick() }
+        rule.waitUntil(timeoutMillis = 5_000) { state.activeSelection != null }
+        val selected = state.activeSelection
+        rule.onNodeWithText("Copy").assertIsDisplayed()
+
+        rule.onNodeWithText("Second paragraph").performClick()
+        rule.waitForIdle()
+        assertEquals(selected, state.activeSelection)
+    }
+
+    @Test
+    public fun tapOnSelectedTextClearsSelection() {
+        val book = testBook()
+        lateinit var state: ReaderState
+
+        rule.setContent {
+            val readerState = rememberReaderState()
+            state = readerState
+            ReaderHost(
+                book = book,
+                registry = ReaderRegistry(renderers = listOf(TextBookRenderer())),
+                state = readerState,
+                selectionActions = listOf(SelectionAction(id = "copy", label = "Copy")),
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        rule.waitForIdle()
+        rule.onNodeWithText("Hello world").performTouchInput { longClick() }
+        rule.waitUntil(timeoutMillis = 5_000) { state.activeSelection != null }
+
+        rule.onNodeWithText("Hello world").performClick()
+        rule.waitUntil(timeoutMillis = 5_000) { state.activeSelection == null }
+        assertNull(state.activeSelection)
+    }
+
+    @Test
+    public fun draggingStartHandleChangesSelectionStart() {
         val book = testBook()
         lateinit var state: ReaderState
 
@@ -227,12 +285,61 @@ public class TextSelectionTest {
         }
 
         rule.waitForIdle()
-        rule.onNodeWithText("Hello world").performTouchInput { longClick() }
-        rule.waitUntil(timeoutMillis = 5_000) { state.activeSelection != null }
+        val textBounds = rule.onNodeWithText("Hello world").fetchSemanticsNode().boundsInRoot
+        val density = rule.onRoot().fetchSemanticsNode().layoutInfo.density
+        val knobOffsetPx = with(density) { 22.dp.toPx() }
 
-        rule.onNodeWithText("Second paragraph").performClick()
-        rule.waitUntil(timeoutMillis = 5_000) { state.activeSelection == null }
-        assertNull(state.activeSelection)
+        rule.onNodeWithText("Hello world").performTouchInput {
+            down(Offset(x = 2f, y = center.y))
+            advanceEventTime(600)
+            up()
+        }
+        rule.waitUntil(timeoutMillis = 5_000) { state.activeSelection != null }
+        val initial = state.activeSelection ?: error("Selection was not created")
+        val initialAnchor = initial.anchors.single()
+
+        rule.onNodeWithText("Hello world").performTouchInput {
+            down(Offset(x = 0f, y = textBounds.height + knobOffsetPx))
+            moveTo(Offset(x = 45f, y = textBounds.height + knobOffsetPx))
+            up()
+        }
+        rule.waitForIdle()
+
+        val updated = state.activeSelection ?: error("Selection disappeared while dragging handle")
+        val updatedAnchor = updated.anchors.single()
+        assertEquals(initialAnchor.end, updatedAnchor.end)
+        assertTrue(updatedAnchor.start > initialAnchor.start)
+        assertTrue(updatedAnchor.selectedText.length < initialAnchor.selectedText.length)
+    }
+
+    @Test
+    public fun scrollingKeepsSelection() {
+        val book = longBook()
+        lateinit var state: ReaderState
+
+        rule.setContent {
+            val readerState = rememberReaderState()
+            state = readerState
+            ReaderHost(
+                book = book,
+                registry = ReaderRegistry(renderers = listOf(TextBookRenderer())),
+                state = readerState,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        rule.waitForIdle()
+        rule.onNodeWithText("Paragraph 0 with enough text to select").performTouchInput { longClick() }
+        rule.waitUntil(timeoutMillis = 5_000) { state.activeSelection != null }
+        val selected = state.activeSelection
+
+        rule.onRoot().performTouchInput { swipeUp() }
+        rule.waitForIdle()
+        assertEquals(selected, state.activeSelection)
+
+        rule.onRoot().performTouchInput { swipeDown() }
+        rule.waitForIdle()
+        assertEquals(selected, state.activeSelection)
     }
 
     private fun testBook(): TextBook = TextBook(
@@ -244,6 +351,17 @@ public class TextSelectionTest {
                 TextBlock.Paragraph("Hello world"),
                 TextBlock.Paragraph("Second paragraph"),
             )
+        },
+    )
+
+    private fun longBook(): TextBook = TextBook(
+        metadata = BookMetadata(title = "Long"),
+        toc = emptyList(),
+        sectionCount = 1,
+        sectionLoader = { _: Int ->
+            List(30) { index ->
+                TextBlock.Paragraph("Paragraph $index with enough text to select")
+            }
         },
     )
 }

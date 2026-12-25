@@ -13,10 +13,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -67,7 +70,6 @@ public class TextBookRenderer(
 
         TrackReadingPosition(book = book, state = state)
         PrefetchSections(book = book, bookId = bookId, state = state)
-        ClearSelectionOnScroll(state = state, controller = selectionController)
 
         val textColor: Color = style.textColor.takeIf { it != Color.Unspecified }
             ?: MaterialTheme.colorScheme.onBackground
@@ -81,6 +83,7 @@ public class TextBookRenderer(
         )
         val selectionBackgroundColor: Color = style.selectionBackgroundColor.takeIf { it != Color.Unspecified }
             ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+        val selectionHandleColor: Color = selectionBackgroundColor.copy(alpha = 1f)
         val activeSelection: TextSelection? = state.activeSelection
         val selectionAnchorsByBlock: Map<BlockKey, TextAnchor> = remember(activeSelection) {
             activeSelection?.anchors
@@ -92,89 +95,115 @@ public class TextBookRenderer(
                 BlockKey(sectionIndex = anchor.sectionIndex, blockIndex = anchor.blockIndex)
             }
         }
+        val isScrolling: Boolean = state.listState.isScrollInProgress
+        var isSelecting: Boolean by remember { mutableStateOf(false) }
+        var rootCoordinates: LayoutCoordinates? by remember { mutableStateOf(null) }
 
         val backgroundModifier: Modifier = if (style.backgroundColor != Color.Unspecified) {
             Modifier.background(style.backgroundColor)
         } else {
             Modifier
         }
+        val gestureModifier: Modifier = Modifier
+            .onGloballyPositioned { coordinates: LayoutCoordinates -> rootCoordinates = coordinates }
+            .textBookSelectionGestures(
+                state = state,
+                controller = selectionController,
+                getRootCoordinates = { rootCoordinates },
+                onSelectingChange = { selecting: Boolean -> isSelecting = selecting },
+            )
 
-        LazyColumn(
-            state = state.listState,
+        Box(
             modifier = modifier
                 .fillMaxSize()
                 .then(backgroundModifier)
-                .onGloballyPositioned { coordinates ->
-                    selectionController.updateViewport(coordinates)
-                },
-            contentPadding = PaddingValues(
-                horizontal = style.horizontalPadding,
-                vertical = style.verticalPadding,
-            ),
-            verticalArrangement = Arrangement.spacedBy(style.paragraphSpacing),
+                .then(gestureModifier),
         ) {
-            if (book.sectionCount == 0 && coverRef != null) {
-                item(key = "cover:$coverRef", contentType = "cover") {
-                    BookImage(book = book, bookId = bookId, ref = coverRef, alt = "Cover")
-                }
-            }
-
-            items(
-                count = book.sectionCount,
-                key = { index: Int -> index },
-                contentType = { "section" },
-            ) { index: Int ->
-                val cached: List<TextBlock>? = state.cachedSection(bookId = bookId, sectionIndex = index)
-                val blocks: List<TextBlock>? by produceState<List<TextBlock>?>(
-                    initialValue = cached,
-                    book,
-                    bookId,
-                    index,
-                ) {
-                    if (value == null) {
-                        value = loadSection(book = book, bookId = bookId, index = index, state = state)
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (index == 0 && coverRef != null) {
+            LazyColumn(
+                state = state.listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { coordinates: LayoutCoordinates ->
+                        selectionController.updateViewport(coordinates)
+                    },
+                contentPadding = PaddingValues(
+                    horizontal = style.horizontalPadding,
+                    vertical = style.verticalPadding,
+                ),
+                verticalArrangement = Arrangement.spacedBy(style.paragraphSpacing),
+            ) {
+                if (book.sectionCount == 0 && coverRef != null) {
+                    item(key = "cover:$coverRef", contentType = "cover") {
                         BookImage(book = book, bookId = bookId, ref = coverRef, alt = "Cover")
                     }
-                    val sectionBlocks: List<TextBlock>? = blocks
-                    if (sectionBlocks == null) {
-                        SectionPlaceholder()
-                    } else {
-                        sectionBlocks.forEachIndexed { blockIndex: Int, block: TextBlock ->
-                            val isDuplicateCover: Boolean = coverRef != null && index == 0 && blockIndex == 0 &&
-                                block is TextBlock.Image && block.ref == coverRef
-                            if (!isDuplicateCover) {
-                                val blockKey = BlockKey(sectionIndex = index, blockIndex = blockIndex)
-                                BlockContent(
-                                    book = book,
-                                    bookId = bookId,
-                                    sectionIndex = index,
-                                    blockIndex = blockIndex,
-                                    block = block,
-                                    highlights = highlightsByBlock[blockKey].orEmpty(),
-                                    activeSelection = selectionAnchorsByBlock[blockKey],
-                                    showSelectionMenu = blockKey == menuBlockKey,
-                                    selectionController = selectionController,
-                                    state = state,
-                                    selectionBackgroundColor = selectionBackgroundColor,
-                                    selectionTextColor = style.selectionTextColor,
-                                    selectionActions = selectionActions,
-                                    onSelectionAction = onSelectionAction,
-                                    paragraphStyle = paragraphStyle,
-                                    headingColor = textColor,
-                                    headingFontFamily = style.fontFamily,
-                                    textAlign = style.textAlign,
-                                    onLinkClick = onLinkClick,
-                                )
+                }
+
+                items(
+                    count = book.sectionCount,
+                    key = { index: Int -> index },
+                    contentType = { "section" },
+                ) { index: Int ->
+                    val cached: List<TextBlock>? = state.cachedSection(bookId = bookId, sectionIndex = index)
+                    val blocks: List<TextBlock>? by produceState<List<TextBlock>?>(
+                        initialValue = cached,
+                        book,
+                        bookId,
+                        index,
+                    ) {
+                        if (value == null) {
+                            value = loadSection(book = book, bookId = bookId, index = index, state = state)
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (index == 0 && coverRef != null) {
+                            BookImage(book = book, bookId = bookId, ref = coverRef, alt = "Cover")
+                        }
+                        val sectionBlocks: List<TextBlock>? = blocks
+                        if (sectionBlocks == null) {
+                            SectionPlaceholder()
+                        } else {
+                            sectionBlocks.forEachIndexed { blockIndex: Int, block: TextBlock ->
+                                val isDuplicateCover: Boolean = coverRef != null && index == 0 && blockIndex == 0 &&
+                                    block is TextBlock.Image && block.ref == coverRef
+                                if (!isDuplicateCover) {
+                                    val blockKey = BlockKey(sectionIndex = index, blockIndex = blockIndex)
+                                    BlockContent(
+                                        book = book,
+                                        bookId = bookId,
+                                        sectionIndex = index,
+                                        blockIndex = blockIndex,
+                                        block = block,
+                                        highlights = highlightsByBlock[blockKey].orEmpty(),
+                                        activeSelection = selectionAnchorsByBlock[blockKey],
+                                        showSelectionMenu = blockKey == menuBlockKey &&
+                                            !isScrolling &&
+                                            !isSelecting,
+                                        selectionController = selectionController,
+                                        state = state,
+                                        selectionBackgroundColor = selectionBackgroundColor,
+                                        selectionTextColor = style.selectionTextColor,
+                                        selectionActions = selectionActions,
+                                        onSelectionAction = onSelectionAction,
+                                        paragraphStyle = paragraphStyle,
+                                        headingColor = textColor,
+                                        headingFontFamily = style.fontFamily,
+                                        textAlign = style.textAlign,
+                                        onLinkClick = onLinkClick,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+
+            SelectionHandlesOverlay(
+                selection = activeSelection,
+                controller = selectionController,
+                handleColor = selectionHandleColor,
+                listState = state.listState,
+            )
         }
     }
 

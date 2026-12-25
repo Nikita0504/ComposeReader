@@ -1,8 +1,11 @@
 package com.dev.composereader.compose.selection
 
+import com.dev.composereader.core.model.TextAnchor
 import com.dev.composereader.core.model.TextSelection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 public class TextSelectionRangeTest {
@@ -76,6 +79,24 @@ public class TextSelectionRangeTest {
 
         assertEquals(listOf("ha", "be"), selection?.anchors?.map { it.selectedText })
         assertEquals("ha\nbe", selection?.selectedText)
+    }
+
+    @Test
+    public fun selectionContainsOnlyPositionsInsideAnchorRanges() {
+        val selection = TextSelection(
+            listOf(
+                TextAnchor(0, 0, 1, 4, "abc"),
+                TextAnchor(1, 2, 0, 2, "de"),
+            ),
+        )
+
+        assertTrue(selection.contains(DocumentPosition(0, 0, 1)))
+        assertTrue(selection.contains(DocumentPosition(0, 0, 3)))
+        assertFalse(selection.contains(DocumentPosition(0, 0, 4)))
+        assertFalse(selection.contains(DocumentPosition(0, 1, 1)))
+        assertTrue(selection.contains(DocumentPosition(1, 2, 1)))
+        assertEquals(DocumentPosition(0, 0, 1), selection.startPosition())
+        assertEquals(DocumentPosition(1, 2, 2), selection.endPosition())
     }
 
     @Test

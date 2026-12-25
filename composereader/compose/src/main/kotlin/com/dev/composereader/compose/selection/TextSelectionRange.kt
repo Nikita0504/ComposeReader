@@ -23,6 +23,23 @@ internal data class DocumentPosition(
  * empty blocks are skipped; partially selected first/last blocks and fully
  * selected middle blocks become ordered [TextAnchor] segments.
  */
+internal fun TextSelection.startPosition(): DocumentPosition {
+    val first: TextAnchor = anchors.first()
+    return DocumentPosition(first.sectionIndex, first.blockIndex, first.start)
+}
+
+internal fun TextSelection.endPosition(): DocumentPosition {
+    val last: TextAnchor = anchors.last()
+    return DocumentPosition(last.sectionIndex, last.blockIndex, last.end)
+}
+
+internal fun TextSelection.contains(position: DocumentPosition): Boolean =
+    anchors.any { anchor: TextAnchor ->
+        anchor.sectionIndex == position.sectionIndex &&
+            anchor.blockIndex == position.blockIndex &&
+            position.offset in anchor.start until anchor.end
+    }
+
 internal fun buildTextSelection(
     startInput: DocumentPosition,
     endInput: DocumentPosition,

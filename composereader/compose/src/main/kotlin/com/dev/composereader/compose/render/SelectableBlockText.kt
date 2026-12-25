@@ -65,7 +65,6 @@ internal fun SelectableBlockText(
     }
     var layoutResult: TextLayoutResult? by remember(text) { mutableStateOf(null) }
     var coordinates: LayoutCoordinates? by remember { mutableStateOf(null) }
-    var isSelecting: Boolean by remember { mutableStateOf(false) }
     val gapPx: Int = with(LocalDensity.current) { 8.dp.roundToPx() }
     val blockKey: BlockKey = remember(sectionIndex, blockIndex) {
         BlockKey(sectionIndex = sectionIndex, blockIndex = blockIndex)
@@ -91,25 +90,13 @@ internal fun SelectableBlockText(
         }
     }
 
-    val gestureModifier: Modifier = Modifier.textSelectionGestures(
-        key = blockKey,
-        text = text,
-        state = state,
-        controller = controller,
-        getLayout = { layoutResult },
-        getCoordinates = { coordinates },
-        onSelectingChange = { selecting: Boolean -> isSelecting = selecting },
-    )
-
     Box {
         Text(
             text = annotatedText,
             style = style,
-            modifier = Modifier
-                .onGloballyPositioned { layoutCoordinates: LayoutCoordinates ->
-                    coordinates = layoutCoordinates
-                }
-                .then(gestureModifier),
+            modifier = Modifier.onGloballyPositioned { layoutCoordinates: LayoutCoordinates ->
+                coordinates = layoutCoordinates
+            },
             onTextLayout = { result: TextLayoutResult -> layoutResult = result },
         )
 
@@ -117,7 +104,6 @@ internal fun SelectableBlockText(
         val textCoordinates: LayoutCoordinates? = coordinates
         if (showSelectionMenu &&
             selection != null &&
-            !isSelecting &&
             layout != null &&
             textCoordinates != null &&
             selectionActions.isNotEmpty()
@@ -140,7 +126,6 @@ internal fun SelectableBlockText(
                         }
                         state.clearSelection()
                     },
-                    onDismiss = { state.clearSelection() },
                 )
             }
         }
