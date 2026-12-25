@@ -1,7 +1,8 @@
 package com.dev.composereader.text.fb2
 
 import com.dev.composereader.core.model.BookSource
-import java.security.MessageDigest
+import okio.ByteString.Companion.encodeUtf8
+import okio.FileSystem
 
 /**
  * Identity of a book source used to validate an on-disk FB2 cache.
@@ -15,17 +16,20 @@ public data class Fb2CacheKey(
 ) {
     internal val dirName: String
         get() {
-            val digest: ByteArray = MessageDigest.getInstance("SHA-256").digest(id.toByteArray(Charsets.UTF_8))
-            return digest.joinToString(separator = "") { "%02x".format(it) }.take(32)
+            val digest: String = id.encodeUtf8().sha256().hex()
+            return digest.take(32)
         }
 }
 
 internal fun defaultCacheKey(source: BookSource): Fb2CacheKey = when (source) {
-    is BookSource.FileSource -> Fb2CacheKey(
-        id = source.file.absolutePath,
-        size = source.file.length(),
-        lastModified = source.file.lastModified(),
-    )
+    is BookSource.FileSource -> {
+        val metadata = FileSystem.SYSTEM.metadataOrNull(source.file)
+        Fb2CacheKey(
+            id = source.file.toString(),
+            size = metadata?.size ?: 0L,
+            lastModified = metadata?.lastModifiedAtMillis ?: 0L,
+        )
+    }
     is BookSource.BytesSource -> Fb2CacheKey(
         id = source.name ?: "memory",
         size = source.bytes.size.toLong(),

@@ -5,14 +5,16 @@ import com.dev.composereader.core.model.TextBlock
 import com.dev.composereader.text.fb2.Fb2Opener
 import com.dev.composereader.text.fb2.defaultCacheKey
 import kotlinx.coroutines.runBlocking
+import okio.Buffer
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
+import okio.Source
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.kxml2.io.KXmlParser
-import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.InputStream
 
 /**
  * Throughput check for the FB2 parser.
@@ -33,8 +35,8 @@ public class Fb2ParserBenchmarkTest {
         val fixture: File? = File("src/test/resources/fixtures/benchmark.fb2").takeIf { it.isFile }
         val synthetic: ByteArray? = if (fixture == null) syntheticBook() else null
         val size: Long = fixture?.length() ?: checkNotNull(synthetic).size.toLong()
-        val open: () -> InputStream = {
-            fixture?.inputStream() ?: ByteArrayInputStream(checkNotNull(synthetic))
+        val open: () -> Source = {
+            fixture?.let { FileSystem.SYSTEM.source(it.toOkioPath()) } ?: Buffer().write(checkNotNull(synthetic))
         }
 
         val usedBefore: Long = usedHeap()
@@ -73,8 +75,8 @@ public class Fb2ParserBenchmarkTest {
 
             runBlocking {
                 val cacheRoot: File = tmp.newFolder("cache")
-                val opener = Fb2Opener(cacheRoot = cacheRoot, cacheKeyOf = ::defaultCacheKey)
-                val source = BookSource.FileSource(fixture)
+                val opener = Fb2Opener(cacheRoot = cacheRoot.toOkioPath(), cacheKeyOf = ::defaultCacheKey)
+                val source = BookSource.FileSource(fixture.toOkioPath())
                 val cacheFirstStart: Long = System.nanoTime()
                 val firstBook = opener.open(source)
                 val cacheFirstElapsed: Long = (System.nanoTime() - cacheFirstStart) / 1_000_000
@@ -101,7 +103,7 @@ public class Fb2ParserBenchmarkTest {
         val xml = """<?xml version="1.0" encoding="utf-8"?>
             <FictionBook><body><section><p>ok</p></section></body>
             <binary id="x" content-type="image/png">$big</binary></FictionBook>"""
-        val parsed: ParsedFb2 = Fb2Parser.parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)), newParser)
+        val parsed: ParsedFb2 = Fb2Parser.parse(Buffer().write(xml.toByteArray(Charsets.UTF_8)), newParser)
         assertTrue(parsed.sections.size == 1)
     }
 

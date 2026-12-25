@@ -48,6 +48,7 @@ import com.dev.composereader.core.model.TocEntry
 import com.dev.composereader.text.fb2.Fb2Opener
 import com.dev.composereader.text.txt.TxtOpener
 import kotlinx.coroutines.launch
+import okio.Path.Companion.toOkioPath
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,7 +60,7 @@ internal fun PreviewApp() {
         ReaderRegistry(
             openers = listOf(
                 TxtOpener(sectionSizeBytes = 512),
-                Fb2Opener(cacheRoot = context.cacheDir, cacheKeyOf = ::cacheKeyOf),
+                Fb2Opener(cacheRoot = context.cacheDir.toOkioPath(), cacheKeyOf = ::cacheKeyOf),
             ),
             renderers = listOf(
                 TextBookRenderer(

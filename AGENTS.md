@@ -1,7 +1,7 @@
 ComposeReader: a Jetpack Compose library for reading text books (TXT, FB2, Markdown; PDF later) with lazy, section-based loading. Package root: com.dev.composereader.
 Modules
 
-    core-model - pure Kotlin/JVM. No Android, no Compose. Contains Book, BookMetadata, TocEntry, Locator, BookSource, BookOpener, TextBook, TextBlock, TextSpan.
+    core-model - pure Kotlin multiplatform-ready model (currently Kotlin/JVM). No Android, no Compose, no JVM-only APIs. Contains Book, BookMetadata, TocEntry, Locator, BookSource, BookOpener, TextBook, TextBlock, TextSpan.
 
     txt, fb2, markdown - parsers only. Depend on core-model and nothing else from this repo. Each exposes one public *Opener class.
 
@@ -27,9 +27,11 @@ Commands
 Run ./gradlew test assembleDebug before saying a task is done. Fix every failure and re-run.
 Architecture rules
 
+    Multiplatform readiness (no KMP structure change now): keep the current Kotlin/JVM and Android targets, Gradle plugins and source layout unchanged. Write core-model and format modules against multiplatform-ready libraries (okio for I/O, platform-independent encoding types such as TxtEncoding with pure-Kotlin decoders) so a future switch to Kotlin Multiplatform needs no parser rewrite. Do not add new java.io, java.nio.charset, or other JVM-only APIs there; keep the legacy JVM-only XML parser adapter isolated in fb2. Keep Android/Compose code in compose and sample. Switching library modules to Kotlin Multiplatform or adding non-JVM targets requires explicit approval from the author first.
+
     A parser never returns the whole book as one String. Book exposes sectionCount and suspend loadSection(index); build a cheap index on open, read content on demand.
 
-    TXT: index by byte offsets, split only on newline bytes, read with RandomAccessFile.seek. UTF-16 is unsupported.
+    TXT: index by byte offsets, split only on newline bytes, read via a platform-independent seekable source (not java.io.RandomAccessFile). UTF-16 is unsupported.
 
     TextBlock uses plain String + TextSpan ranges. Never use AnnotatedString or any Compose type in core-model or format modules; the renderer converts spans.
 
@@ -97,7 +99,7 @@ Testing
 Boundaries
 
 Always: follow the dependency rule, add tests with new code, keep the public API small.
-Ask first: new modules, new dependencies, any change to Book / BookOpener / Locator (public contracts), changing Gradle/AGP/Kotlin versions.
+Ask first: new modules, new dependencies, any change to Book / BookOpener / Locator (public contracts), switching library modules to Kotlin Multiplatform or adding targets, changing Gradle/AGP/Kotlin versions.
 Never: commit local.properties, keystores or tokens; make helpers public to "make it compile"; catch and swallow exceptions silently; edit generated files; rewrite unrelated code in the same change.
 Done means
 

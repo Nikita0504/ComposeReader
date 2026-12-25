@@ -14,9 +14,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import okio.Buffer
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
+import okio.buffer
 import org.kxml2.io.KXmlParser
-import java.io.ByteArrayInputStream
-import java.io.File
 
 public class Fb2CacheTest {
 
@@ -30,7 +32,7 @@ public class Fb2CacheTest {
         val body = (1..1000).joinToString(separator = "") { "<p>${"x".repeat(100)}</p>" }
         val sections = mutableListOf<Fb2Section>()
         Fb2Parser.parseStreaming(
-            ByteArrayInputStream("<FictionBook><body>$body</body></FictionBook>".toByteArray()),
+            Buffer().write("<FictionBook><body>$body</body></FictionBook>".toByteArray()),
             newParser = newParser,
             maxSectionChars = 10_000,
         ) { sections.add(it) }
@@ -45,7 +47,7 @@ public class Fb2CacheTest {
     public fun `text after nested section becomes a continuation in order`() {
         val xml = "<FictionBook><body><section><title><p>A</p></title><p>1</p>" +
             "<section><title><p>B</p></title><p>2</p></section><p>3</p></section></body></FictionBook>"
-        val sections = Fb2Parser.parse(ByteArrayInputStream(xml.toByteArray()), newParser).sections
+        val sections = Fb2Parser.parse(Buffer().write(xml.toByteArray()), newParser).sections
 
         assertEquals(listOf("A", "B", null), sections.map { it.title })
         assertEquals(listOf(false, false, true), sections.map { it.continuation })
@@ -63,7 +65,7 @@ public class Fb2CacheTest {
     @Test
     public fun `cache roundtrip preserves all block types and spans`() {
         val key = Fb2CacheKey("book", size = 100, lastModified = 1)
-        val dir: File = tmp.newFolder("cache")
+        val dir = tmp.newFolder("cache").toOkioPath()
         val blocks = listOf<TextBlock>(
             TextBlock.Heading(level = 3, text = "Глава «1»"),
             TextBlock.Paragraph(
@@ -96,7 +98,7 @@ public class Fb2CacheTest {
     @Test
     public fun `cache invalidates on key mismatch and corrupt index`() {
         val key = Fb2CacheKey("book", size = 100, lastModified = 1)
-        val dir: File = tmp.newFolder("c")
+        val dir = tmp.newFolder("c").toOkioPath()
         Fb2CacheWriter(dir).use { writer ->
             writer.append(Fb2Section("T", listOf(TextBlock.Paragraph("hi", emptyList())), 1, false))
             writer.finish(BookMetadata(title = "T", author = null, coverImageRef = null), key)
@@ -107,7 +109,7 @@ public class Fb2CacheTest {
         assertNull(Fb2Cache.openOrNull(dir, key.copy(size = 101)))
         assertNull(Fb2Cache.openOrNull(dir, key.copy(lastModified = 2)))
 
-        File(dir, "index.bin").writeBytes(byteArrayOf(1, 2, 3))
+        FileSystem.SYSTEM.sink(dir.resolve("index.bin")).buffer().use { it.write(byteArrayOf(1, 2, 3)) }
         assertNull(Fb2Cache.openOrNull(dir, key))
     }
 }

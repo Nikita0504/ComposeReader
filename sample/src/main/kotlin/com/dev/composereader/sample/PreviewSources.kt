@@ -2,11 +2,18 @@ package com.dev.composereader.sample
 
 import android.content.Context
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import com.dev.composereader.core.model.BookSource
+import com.dev.composereader.core.model.SeekableBookSource
+import com.dev.composereader.core.model.SeekableSource
 import com.dev.composereader.text.fb2.Fb2CacheKey
-import java.io.InputStream
+import okio.Source
+import okio.source
 
 internal enum class DemoFormat {
     Txt,
@@ -65,14 +72,54 @@ private class UriBookSource(
     private val context: Context,
     private val uri: Uri,
     override val name: String?,
-    val size: Long,
+    override val size: Long,
     val lastModified: Long,
-) : BookSource {
+) : SeekableBookSource {
     val id: String = uri.toString()
 
-    override fun open(): InputStream {
-        return context.contentResolver.openInputStream(uri)
+    override fun open(): Source {
+        return context.contentResolver.openInputStream(uri)?.source()
             ?: error("Cannot open $uri")
+    }
+
+    override fun openSeekable(): SeekableSource {
+        val descriptor: ParcelFileDescriptor = context.contentResolver.openFileDescriptor(uri, "r")
+            ?: error("Cannot open $uri")
+        val total: Long = try {
+            Os.lseek(descriptor.fileDescriptor, 0L, OsConstants.SEEK_CUR)
+            Os.fstat(descriptor.fileDescriptor).st_size
+        } catch (error: ErrnoException) {
+            descriptor.close()
+            throw error
+        }
+        return object : SeekableSource {
+            override val size: Long = total
+
+            override fun read(offset: Long, length: Int): ByteArray {
+                require(offset >= 0L) { "offset must be non-negative" }
+                require(length >= 0) { "length must be non-negative" }
+                if (length == 0 || offset >= total) return ByteArray(0)
+                val wanted: Int = minOf(length.toLong(), total - offset).toInt()
+                val bytes = ByteArray(wanted)
+                var filled = 0
+                while (filled < wanted) {
+                    val read: Int = Os.pread(
+                        descriptor.fileDescriptor,
+                        bytes,
+                        filled,
+                        wanted - filled,
+                        offset + filled.toLong(),
+                    )
+                    if (read <= 0) break
+                    filled += read
+                }
+                return bytes.copyOf(filled)
+            }
+
+            override fun close() {
+                descriptor.close()
+            }
+        }
     }
 }
 

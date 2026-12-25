@@ -1,5 +1,6 @@
 package com.dev.composereader.text.txt
 
+import com.dev.composereader.core.model.BookSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,10 +16,7 @@ public class TxtSectionIndexerTest {
 
         assertTrue(sections.size > 1)
         assertEquals(0L, sections.first().offset)
-        assertEquals(bytes.size.toLong(), sections.sumOf { it.length.toLong() })
-        assertEquals(bytes.toList(), sections.flatMap { section ->
-            source.openSeeker().use { seeker -> seeker.read(section.offset, section.length).toList() }
-        })
+        assertCoverage(bytes, sections)
     }
 
     @Test
@@ -35,8 +33,10 @@ public class TxtSectionIndexerTest {
         val bytes: ByteArray = "One\nTwo".toByteArray(Charsets.UTF_8)
         val sections: List<TxtSection> = TxtSectionIndexer.build(MemoryTxtSource(bytes), targetSize = 4)
 
-        assertEquals(bytes.size.toLong(), sections.sumOf { it.length.toLong() })
-        assertEquals("One\nTwo", String(bytes, Charsets.UTF_8))
+        assertCoverage(bytes, sections)
+        assertEquals("One\nTwo", sections.joinToString(separator = "") { section ->
+            String(bytes, section.offset.toInt(), section.length, Charsets.UTF_8)
+        })
     }
 
     @Test
@@ -55,20 +55,16 @@ public class TxtSectionIndexerTest {
     }
 
     @Test
-    public fun `hard caps a file without newlines`() {
+    public fun `keeps a file without newlines in one section`() {
         val text: String = "x".repeat(100)
         val bytes: ByteArray = text.toByteArray(Charsets.UTF_8)
         val source = MemoryTxtSource(bytes)
 
         val sections: List<TxtSection> = TxtSectionIndexer.build(source, targetSize = 10)
 
+        assertEquals(1, sections.size)
         assertEquals(bytes.size.toLong(), sections.sumOf { it.length.toLong() })
-        assertTrue(sections.size > 1)
-        assertTrue(sections.all { it.length <= 10 })
-        val joined: String = sections.joinToString(separator = "") { section ->
-            String(bytes, section.offset.toInt(), section.length, Charsets.UTF_8)
-        }
-        assertEquals(text, joined)
+        assertCoverage(bytes, sections)
     }
 
     @Test
@@ -87,18 +83,118 @@ public class TxtSectionIndexerTest {
     }
 
     @Test
+    public fun `long single line is never split`() {
+        val text: String = "a".repeat(40_000)
+        val bytes: ByteArray = text.toByteArray(Charsets.UTF_8)
+
+        val sections: List<TxtSection> = TxtSectionIndexer.build(MemoryTxtSource(bytes), targetSize = 4096)
+
+        assertEquals(1, sections.size)
+        assertCoverage(bytes, sections)
+    }
+
+    @Test
     public fun `does not split utf8 multibyte characters at hard cap`() {
         val text: String = "Привет".repeat(20)
         val bytes: ByteArray = text.toByteArray(Charsets.UTF_8)
         val source = MemoryTxtSource(bytes)
 
-        val sections: List<TxtSection> = TxtSectionIndexer.build(source, targetSize = 5, charset = Charsets.UTF_8)
+        val sections: List<TxtSection> = TxtSectionIndexer.build(source, targetSize = 5)
 
-        assertEquals(bytes.size.toLong(), sections.sumOf { it.length.toLong() })
+        assertCoverage(bytes, sections)
         val decoded: List<String> = sections.map { section ->
             String(bytes, section.offset.toInt(), section.length, Charsets.UTF_8)
         }
         assertTrue(decoded.none { it.contains('\uFFFD') })
         assertEquals(text, decoded.joinToString(separator = ""))
+    }
+
+    @Test
+    public fun `utf8 multibyte characters across 8kb buffer boundary are preserved`() {
+        val prefix: String = "a".repeat(8191)
+        val text: String = prefix + "Привет" + "\n" + "мир"
+        val bytes: ByteArray = text.toByteArray(Charsets.UTF_8)
+        val source: TxtSource = BookSource.BytesSource(name = "utf8.txt", bytes = bytes).toTxtSource()
+
+        val sections: List<TxtSection> = TxtSectionIndexer.build(source, targetSize = 4096)
+
+        assertCoverage(bytes, sections)
+        val decoded: List<String> = sections.map { section ->
+            String(bytes, section.offset.toInt(), section.length, Charsets.UTF_8)
+        }
+        assertEquals(text, decoded.joinToString(separator = ""))
+        assertTrue(decoded.none { it.contains('\uFFFD') })
+    }
+
+    @Test
+    public fun `crlf paragraph boundary across 8kb buffer boundary is detected`() {
+        val first: String = "x".repeat(8189)
+        val second: String = "y".repeat(20)
+        val bytes: ByteArray = (first + "\r\n\r\n" + second).toByteArray(Charsets.UTF_8)
+        val source: TxtSource = BookSource.BytesSource(name = "crlf.txt", bytes = bytes).toTxtSource()
+
+        val sections: List<TxtSection> = TxtSectionIndexer.build(source, targetSize = 4096)
+
+        assertEquals(2, sections.size)
+        assertCoverage(bytes, sections)
+        val firstSection: String = String(bytes, sections[0].offset.toInt(), sections[0].length, Charsets.UTF_8)
+        val secondSection: String = String(bytes, sections[1].offset.toInt(), sections[1].length, Charsets.UTF_8)
+        assertEquals(first + "\r\n\r\n", firstSection)
+        assertEquals(second, secondSection)
+    }
+
+    @Test
+    public fun `checks cancellation while indexing`() {
+        val bytes: ByteArray = "a".repeat(20_000).toByteArray(Charsets.UTF_8)
+        var checks: Int = 0
+
+        TxtSectionIndexer.build(
+            source = MemoryTxtSource(bytes),
+            targetSize = 64,
+            checkCancelled = { checks++ },
+        )
+
+        assertTrue(checks > 1)
+    }
+
+    @Test(expected = CancelledIndexException::class)
+    public fun `propagates cancellation from checkCancelled`() {
+        val bytes: ByteArray = "a".repeat(20_000).toByteArray(Charsets.UTF_8)
+
+        TxtSectionIndexer.build(
+            source = MemoryTxtSource(bytes),
+            targetSize = 64,
+            checkCancelled = { throw CancelledIndexException() },
+        )
+    }
+
+    @Test
+    public fun `handles trailing lf and trailing cr without lf`() {
+        for (text in listOf("one\ntwo\n", "one\ntwo\n\r", "one\r\n\r\n")) {
+            val bytes: ByteArray = text.toByteArray(Charsets.UTF_8)
+            val sections: List<TxtSection> = TxtSectionIndexer.build(MemoryTxtSource(bytes), targetSize = 4)
+
+            assertCoverage(bytes, sections)
+            assertEquals(
+                text,
+                sections.joinToString(separator = "") { section ->
+                    String(bytes, section.offset.toInt(), section.length, Charsets.UTF_8)
+                },
+            )
+        }
+    }
+
+    private class CancelledIndexException : RuntimeException("Indexing cancelled")
+
+    private fun assertCoverage(bytes: ByteArray, sections: List<TxtSection>) {
+        assertEquals(bytes.size.toLong(), sections.sumOf { it.length.toLong() })
+        var expectedOffset = 0L
+        for (section in sections) {
+            assertEquals(expectedOffset, section.offset)
+            expectedOffset += section.length.toLong()
+        }
+        assertEquals(bytes.toList(), sections.flatMap { section ->
+            bytes.copyOfRange(section.offset.toInt(), section.offset.toInt() + section.length).toList()
+        })
     }
 }

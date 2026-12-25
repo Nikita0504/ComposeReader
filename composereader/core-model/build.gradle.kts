@@ -7,5 +7,7 @@ kotlin {
 }
 
 dependencies {
+    api(libs.okio)
+
     testImplementation(libs.junit)
 }

@@ -1,18 +1,20 @@
 package com.dev.composereader.text.fb2
 
-import java.io.InputStream
+import okio.Buffer
+import okio.Source
 
 /** Single-pass byte scanner locating `<binary>` payload ranges in an FB2 stream. */
 internal object Fb2BinaryScanner {
     private const val CHUNK_SIZE: Int = 64 * 1024
     private const val MAX_TAG_BYTES: Int = 4096
-    private val CLOSE_PATTERN: ByteArray = "</binary".toByteArray(Charsets.ISO_8859_1)
-    private val COMMENT_START: ByteArray = "<!--".toByteArray(Charsets.ISO_8859_1)
-    private val CDATA_START: ByteArray = "<![CDATA[".toByteArray(Charsets.ISO_8859_1)
+    private val CLOSE_PATTERN: ByteArray = "</binary".encodeToByteArray()
+    private val COMMENT_START: ByteArray = "<!--".encodeToByteArray()
+    private val CDATA_START: ByteArray = "<![CDATA[".encodeToByteArray()
 
-    fun scan(input: InputStream, checkCancelled: () -> Unit): Map<String, Fb2BinaryRange> {
+    fun scan(input: Source, checkCancelled: () -> Unit): Map<String, Fb2BinaryRange> {
         val ranges = LinkedHashMap<String, Fb2BinaryRange>()
         val chunk = ByteArray(CHUNK_SIZE)
+        val buffer = Buffer()
         val tag = ByteArray(MAX_TAG_BYTES)
         var tagLength = 0
         var quote: Int = 0
@@ -24,8 +26,9 @@ internal object Fb2BinaryScanner {
         var absolute: Long = 0L
 
         while (true) {
-            val read: Int = input.read(chunk)
+            val read: Int = input.read(buffer, CHUNK_SIZE.toLong()).toInt()
             if (read < 0) break
+            buffer.read(chunk, 0, read)
             for (offset in 0 until read) {
                 val byte: Int = chunk[offset].toInt() and 0xFF
                 val position: Long = absolute
@@ -74,7 +77,7 @@ internal object Fb2BinaryScanner {
                             continue
                         }
                         if (byte == '>'.code) {
-                            val text: String = String(tag, 0, tagLength, Charsets.ISO_8859_1)
+                            val text: String = tag.copyOf(tagLength).decodeToString()
                             val id: String? = binaryTagId(text)
                             if (id != null) {
                                 payloadId = id

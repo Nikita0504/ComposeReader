@@ -1,11 +1,12 @@
 package com.dev.composereader.text.fb2
 
 import com.dev.composereader.core.model.BookSource
-import java.io.BufferedInputStream
-import java.io.InputStream
-import java.io.RandomAccessFile
-import java.util.Base64
+import com.dev.composereader.core.model.SeekableBookSource
 import kotlinx.coroutines.CancellationException
+import okio.Buffer
+import okio.ByteString.Companion.decodeBase64
+import okio.Source
+import okio.buffer
 
 internal data class Fb2BinaryRange(
     val offset: Long,
@@ -23,7 +24,7 @@ internal class Fb2BinaryIndex private constructor(
     fun read(id: String): ByteArray? {
         val range: Fb2BinaryRange = ranges[id] ?: return null
         val bytes: ByteArray = readRange(range) ?: return null
-        return runCatching { Base64.getMimeDecoder().decode(bytes) }.getOrNull()
+        return runCatching { bytes.decodeToString().decodeBase64()?.toByteArray() }.getOrNull()
     }
 
     private fun readRange(range: Fb2BinaryRange): ByteArray? = try {
@@ -37,16 +38,17 @@ internal class Fb2BinaryIndex private constructor(
                     source.bytes.copyOfRange(start, end)
                 }
             }
-            is BookSource.FileSource -> RandomAccessFile(source.file, "r").use { file ->
-                if (range.offset + range.length > file.length()) return null
-                val bytes = ByteArray(range.length)
-                file.seek(range.offset)
-                file.readFully(bytes)
-                bytes
+            is SeekableBookSource -> source.openSeekable().use { seekable ->
+                if (range.offset + range.length > seekable.size) {
+                    null
+                } else {
+                    val bytes = seekable.read(range.offset, range.length)
+                    if (bytes.size == range.length) bytes else null
+                }
             }
-            else -> source.open().use { stream ->
-                skipFully(stream, range.offset)
-                readFully(stream, range.length)
+            else -> source.open().buffer().use { input ->
+                input.skip(range.offset)
+                input.readByteArray(range.length.toLong())
             }
         }
     } catch (error: CancellationException) {
@@ -65,8 +67,8 @@ internal class Fb2BinaryIndex private constructor(
         fun build(source: BookSource, checkCancelled: () -> Unit = {}): Fb2BinaryIndex? {
             if (hasUtf16Bom(source)) return null
             val ranges: Map<String, Fb2BinaryRange> = try {
-                source.open().use { stream ->
-                    Fb2BinaryScanner.scan(BufferedInputStream(stream, CHUNK_SIZE), checkCancelled)
+                source.open().buffer().use { input ->
+                    Fb2BinaryScanner.scan(input, checkCancelled)
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -79,20 +81,16 @@ internal class Fb2BinaryIndex private constructor(
         private fun hasUtf16Bom(source: BookSource): Boolean {
             val head: ByteArray = when (source) {
                 is BookSource.BytesSource -> source.bytes.copyOfRange(0, minOf(3, source.bytes.size))
-                is BookSource.FileSource -> try {
-                    RandomAccessFile(source.file, "r").use { file ->
-                        val bytes = ByteArray(minOf(3, file.length().toInt()))
-                        file.readFully(bytes)
-                        bytes
-                    }
+                is SeekableBookSource -> try {
+                    source.openSeekable().use { seekable -> seekable.read(0L, 3) }
                 } catch (error: Exception) {
                     return false
                 }
                 else -> try {
-                    source.open().use { stream ->
-                        val buffer = ByteArray(3)
-                        val count: Int = stream.read(buffer).coerceAtLeast(0)
-                        buffer.copyOfRange(0, count)
+                    source.open().buffer().use { input ->
+                        val bytes = ByteArray(3)
+                        val count: Int = input.read(bytes).coerceAtLeast(0)
+                        bytes.copyOfRange(0, count)
                     }
                 } catch (error: Exception) {
                     return false
@@ -102,30 +100,6 @@ internal class Fb2BinaryIndex private constructor(
                 (head[0] == 0xFE.toByte() && head[1] == 0xFF.toByte()) ||
                     (head[0] == 0xFF.toByte() && head[1] == 0xFE.toByte())
                 )
-        }
-
-        private fun skipFully(stream: InputStream, count: Long) {
-            var remaining: Long = count
-            while (remaining > 0) {
-                val skipped: Long = stream.skip(remaining)
-                if (skipped > 0) {
-                    remaining -= skipped
-                } else {
-                    if (stream.read() < 0) return
-                    remaining--
-                }
-            }
-        }
-
-        private fun readFully(stream: InputStream, length: Int): ByteArray? {
-            val bytes = ByteArray(length)
-            var offset = 0
-            while (offset < length) {
-                val read: Int = stream.read(bytes, offset, length - offset)
-                if (read < 0) return null
-                offset += read
-            }
-            return bytes
         }
     }
 }

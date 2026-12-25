@@ -3,15 +3,17 @@ package com.dev.composereader.text.fb2.cache
 import com.dev.composereader.core.model.BookMetadata
 import com.dev.composereader.text.fb2.Fb2CacheKey
 import com.dev.composereader.text.fb2.parser.Fb2Section
-import java.io.Closeable
-import java.io.File
+import okio.BufferedSink
+import okio.FileSystem
+import okio.Path
+import okio.buffer
 
 /** Writes section payloads and their index into [dir]; index.bin is written last. */
-internal class Fb2CacheWriter(dir: File) : Closeable {
-    private val data = File(dir, "sections.bin").outputStream().buffered(64 * 1024)
+internal class Fb2CacheWriter(dir: Path) : AutoCloseable {
+    private val data: BufferedSink = FileSystem.SYSTEM.sink(dir.resolve("sections.bin")).buffer()
     private val entries: MutableList<Fb2IndexEntry> = mutableListOf()
     private var offset: Long = 0L
-    private val indexFile = File(dir, "index.bin")
+    private val indexFile: Path = dir.resolve("index.bin")
 
     fun append(section: Fb2Section) {
         val bytes: ByteArray = encodeBlocks(section.blocks)
@@ -25,7 +27,7 @@ internal class Fb2CacheWriter(dir: File) : Closeable {
                 continuation = section.continuation,
             )
         )
-        offset += bytes.size
+        offset += bytes.size.toLong()
     }
 
     fun finish(metadata: BookMetadata, key: Fb2CacheKey) {

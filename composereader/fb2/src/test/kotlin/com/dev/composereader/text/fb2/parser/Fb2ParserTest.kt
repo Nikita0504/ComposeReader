@@ -1,14 +1,14 @@
-﻿package com.dev.composereader.text.fb2.parser
+package com.dev.composereader.text.fb2.parser
 
 import com.dev.composereader.core.model.SpanType
 import com.dev.composereader.core.model.TextBlock
 import kotlinx.coroutines.CancellationException
+import okio.Buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.kxml2.io.KXmlParser
-import java.io.ByteArrayInputStream
 import java.nio.charset.Charset
 
 public class Fb2ParserTest {
@@ -23,7 +23,7 @@ public class Fb2ParserTest {
         )
 
     private fun parseXml(xml: String, charset: Charset = Charsets.UTF_8): ParsedFb2 =
-        Fb2Parser.parse(ByteArrayInputStream(xml.toByteArray(charset)), newParser)
+        Fb2Parser.parse(Buffer().write(xml.toByteArray(charset)), newParser)
 
     private fun Fb2Section.paragraphs(): List<TextBlock.Paragraph> =
         blocks.filterIsInstance<TextBlock.Paragraph>()
@@ -57,7 +57,7 @@ public class Fb2ParserTest {
     public fun `decodes entities including supplementary code points`() {
         val p = parse("<body><section><p>a &amp; b &lt;c&gt; &#x1F600; &#1055;</p></section></body>")
             .sections.single().paragraphs().single()
-        assertEquals("a & b <c> \uD83D\uDE00 П", p.text)
+        assertEquals("a & b <c> \uD83D\uDE00 \u041F", p.text)
     }
 
     @Test
@@ -111,7 +111,7 @@ public class Fb2ParserTest {
         val xml = """<FictionBook><body><section><image l:href="#a"/></section></body>
             <binary id="a" content-type="image/png">AAEC
             Aw==</binary></FictionBook>"""
-        val bytes = Fb2Parser.readBinary(ByteArrayInputStream(xml.toByteArray()), id = "a", newParser = newParser)
+        val bytes = Fb2Parser.readBinary(Buffer().write(xml.toByteArray()), id = "a", newParser = newParser)
         assertArrayEquals(byteArrayOf(0, 1, 2, 3), bytes)
     }
 
@@ -121,13 +121,13 @@ public class Fb2ParserTest {
             <FictionBook><body><section><title><p>Глава</p></title><p>Привет</p></section></body></FictionBook>"""
         assertEquals("Глава", parseXml(xml, Charset.forName("windows-1251")).sections.single().title)
         val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "<FictionBook/>".toByteArray()
-        assertTrue(Fb2Parser.parse(ByteArrayInputStream(bom), newParser).sections.isEmpty())
+        assertTrue(Fb2Parser.parse(Buffer().write(bom), newParser).sections.isEmpty())
     }
 
     @Test(expected = CancellationException::class)
     public fun `cancellation stops parsing`() {
         Fb2Parser.parse(
-            ByteArrayInputStream("<FictionBook><body><section><p>x</p></section></body></FictionBook>".toByteArray()),
+            Buffer().write("<FictionBook><body><section><p>x</p></section></body></FictionBook>".toByteArray()),
             newParser,
         ) { throw CancellationException() }
     }
@@ -181,3 +181,4 @@ public class Fb2ParserTest {
         assertEquals("after", (blocks[2] as TextBlock.Paragraph).text)
     }
 }
+

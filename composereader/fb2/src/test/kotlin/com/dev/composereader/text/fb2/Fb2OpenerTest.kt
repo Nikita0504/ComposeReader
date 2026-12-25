@@ -5,6 +5,8 @@ import com.dev.composereader.core.model.BookSource
 import com.dev.composereader.core.model.SpanType
 import com.dev.composereader.core.model.TextBlock
 import kotlinx.coroutines.runBlocking
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
@@ -105,7 +107,7 @@ public class Fb2OpenerTest {
             val file: File = tmp.newFile("binaries.fb2")
             file.writeText(xml)
 
-            val book: Book = Fb2Opener().open(BookSource.FileSource(file))
+            val book: Book = Fb2Opener().open(BookSource.FileSource(file.toOkioPath()))
             assertEquals("hello", book.loadResource("first.png")?.toString(Charsets.UTF_8))
             assertEquals("world", book.loadResource("second.png")?.toString(Charsets.UTF_8))
             assertNull(book.loadResource("missing.png"))
@@ -145,7 +147,7 @@ public class Fb2OpenerTest {
     @Test
     public fun `disk cached opener builds once reuses index and rebuilds on key change`() {
         runBlocking {
-            val cacheRoot: File = tmp.newFolder("cache")
+            val cacheRoot = tmp.newFolder("cache").toOkioPath()
             var version = 1L
             val opener = Fb2Opener(
                 cacheRoot = cacheRoot,
@@ -153,7 +155,7 @@ public class Fb2OpenerTest {
             )
             val firstXml = fb2Xml("Первая", "aGVsbG8=")
             val secondXml = fb2Xml("Вторая", "d29ybGQ=")
-            val dir = File(cacheRoot, Fb2CacheKey("cached-book", 1L, 1L).dirName)
+            val dir = cacheRoot.resolve(Fb2CacheKey("cached-book", 1L, 1L).dirName)
 
             val first: Book = opener.open(BookSource.BytesSource(name = "cached.fb2", bytes = firstXml))
             assertEquals("Первая", first.metadata.title)
@@ -161,8 +163,8 @@ public class Fb2OpenerTest {
             assertEquals("Первая", textOf(first.loadSection(0)))
             assertEquals("hello", first.loadResource("pic.png")?.toString(Charsets.UTF_8))
             first.close()
-            assertTrue(File(dir, "index.bin").isFile)
-            assertTrue(File(dir, "sections.bin").isFile)
+            assertTrue(FileSystem.SYSTEM.exists(dir.resolve("index.bin")))
+            assertTrue(FileSystem.SYSTEM.exists(dir.resolve("sections.bin")))
 
             val reused: Book = opener.open(BookSource.BytesSource(name = "cached.fb2", bytes = firstXml))
             assertEquals("Первая", reused.metadata.title)
@@ -176,7 +178,7 @@ public class Fb2OpenerTest {
             assertEquals("Вторая", textOf(rebuilt.loadSection(0)))
             assertEquals("world", rebuilt.loadResource("pic.png")?.toString(Charsets.UTF_8))
             rebuilt.close()
-            assertTrue(dir.deleteRecursively())
+            assertTrue(dir.toFile().deleteRecursively())
         }
     }
 

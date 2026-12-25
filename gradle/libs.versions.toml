@@ -10,6 +10,7 @@ kotlin = "2.5.0"
 composeBom = "2026.02.01"
 coroutines = "1.11.0"
 kxml2 = "2.3.0"
+okio = "3.6.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -30,6 +31,7 @@ androidx-compose-runtime = { group = "androidx.compose.runtime", name = "runtime
 androidx-compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 kxml2 = { group = "net.sf.kxml", name = "kxml2", version.ref = "kxml2" }
+okio = { group = "com.squareup.okio", name = "okio", version.ref = "okio" }
 
 # Dependencies of the included build-logic
 android-gradleApi = { group = "com.android.tools.build", name = "gradle-api", version.ref = "agp" }

@@ -2,9 +2,9 @@ package com.dev.composereader.text.fb2.cache
 
 import com.dev.composereader.core.model.BookMetadata
 import com.dev.composereader.text.fb2.Fb2CacheKey
-import java.io.DataInputStream
-import java.io.DataOutputStream
-import java.io.File
+import okio.FileSystem
+import okio.Path
+import okio.buffer
 
 internal const val FB2_CACHE_MAGIC: Int = 0x46423243
 internal const val FB2_CACHE_VERSION: Int = 2
@@ -22,8 +22,8 @@ internal data class Fb2Index(
     val entries: List<Fb2IndexEntry>,
 )
 
-internal fun writeIndex(file: File, key: Fb2CacheKey, index: Fb2Index) {
-    DataOutputStream(file.outputStream().buffered()).use { out ->
+internal fun writeIndex(file: Path, key: Fb2CacheKey, index: Fb2Index) {
+    FileSystem.SYSTEM.sink(file).buffer().use { out ->
         out.writeInt(FB2_CACHE_MAGIC)
         out.writeInt(FB2_CACHE_VERSION)
         out.writeLong(key.size)
@@ -37,13 +37,13 @@ internal fun writeIndex(file: File, key: Fb2CacheKey, index: Fb2Index) {
             out.writeInt(entry.length)
             out.writeNullable(entry.title)
             out.writeInt(entry.level)
-            out.writeBoolean(entry.continuation)
+            out.writeByte(if (entry.continuation) 1 else 0)
         }
     }
 }
 
-internal fun readIndex(file: File, key: Fb2CacheKey): Fb2Index =
-    DataInputStream(file.inputStream().buffered()).use { inp ->
+internal fun readIndex(file: Path, key: Fb2CacheKey): Fb2Index =
+    FileSystem.SYSTEM.source(file).buffer().use { inp ->
         require(inp.readInt() == FB2_CACHE_MAGIC) { "Not an FB2 cache index" }
         require(inp.readInt() == FB2_CACHE_VERSION) { "Unsupported FB2 cache version" }
         require(inp.readLong() == key.size && inp.readLong() == key.lastModified) {
@@ -60,7 +60,7 @@ internal fun readIndex(file: File, key: Fb2CacheKey): Fb2Index =
                 length = inp.readInt(),
                 title = inp.readNullable(),
                 level = inp.readInt(),
-                continuation = inp.readBoolean(),
+                continuation = inp.readByte().toInt() != 0,
             )
         }
         Fb2Index(metadata, entries)

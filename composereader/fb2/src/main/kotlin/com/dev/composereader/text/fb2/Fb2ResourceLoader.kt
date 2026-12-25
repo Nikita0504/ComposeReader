@@ -3,10 +3,11 @@ package com.dev.composereader.text.fb2
 import com.dev.composereader.core.model.BookSource
 import com.dev.composereader.text.fb2.parser.Fb2Parser
 import com.dev.composereader.text.fb2.parser.PullParserFactory
-import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import okio.IOException
+import okio.buffer
 
 /**
  * Loads embedded FB2 resources for one opened book.
@@ -52,13 +53,8 @@ internal class Fb2ResourceLoader(
     }
 
     private fun readFallback(ref: String): ByteArray? = try {
-        when (source) {
-            is BookSource.BytesSource -> source.bytes.inputStream().use { stream ->
-                Fb2Parser.readBinary(stream, id = ref, newParser = newParser)
-            }
-            else -> source.open().use { stream ->
-                Fb2Parser.readBinary(stream, id = ref, newParser = newParser)
-            }
+        source.open().buffer().use { input ->
+            Fb2Parser.readBinary(input, id = ref, newParser = newParser)
         }
     } catch (error: CancellationException) {
         throw error

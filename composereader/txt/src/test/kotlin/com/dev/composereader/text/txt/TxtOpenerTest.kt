@@ -2,10 +2,18 @@ package com.dev.composereader.text.txt
 
 import com.dev.composereader.core.model.Book
 import com.dev.composereader.core.model.BookSource
+import com.dev.composereader.core.model.SeekableBookSource
+import com.dev.composereader.core.model.SeekableSource
 import com.dev.composereader.core.model.TextBlock
 import java.io.File
-import java.nio.charset.Charset
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import okio.Buffer
+import okio.Path.Companion.toOkioPath
+import okio.Source
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,7 +30,7 @@ public class TxtOpenerTest {
 
             assertTrue(opener.canOpen(BookSource.BytesSource(name = "large.txt", bytes = bytes)))
             assertTrue(book.sectionCount > 1)
-            assertEquals(book.sectionCount, book.toc.size)
+            assertTrue(book.toc.isEmpty())
 
             for (index in 0 until book.sectionCount) {
                 val blocks: List<TextBlock> = book.loadSection(index)
@@ -55,7 +63,7 @@ public class TxtOpenerTest {
     @Test
     public fun `reads windows-1251 and empty file`() {
         runBlocking {
-            val opener = TxtOpener(charset = Charset.forName("windows-1251"))
+            val opener = TxtOpener(encoding = TxtEncoding.Windows1251)
             val book: Book = opener.open(BookSource.BytesSource(name = "windows-1251.txt", bytes = fixture("windows-1251.txt")))
             val lines: List<String> = book.loadSection(0).filterIsInstance<TextBlock.Paragraph>().map { it.text }
             assertEquals(listOf("Привет", "Мир"), lines)
@@ -63,6 +71,21 @@ public class TxtOpenerTest {
             val empty: Book = TxtOpener().open(BookSource.BytesSource(name = "empty.txt", bytes = fixture("empty.txt")))
             assertEquals(1, empty.sectionCount)
             assertTrue(empty.loadSection(0).isEmpty())
+        }
+    }
+
+    @Test
+    public fun `long single line stays one paragraph`() {
+        runBlocking {
+            val line: String = "a".repeat(40_000)
+            val book: Book = TxtOpener(sectionSizeBytes = 4096).open(
+                BookSource.BytesSource(name = "long-line.txt", bytes = line.toByteArray()),
+            )
+
+            assertEquals(1, book.sectionCount)
+            val blocks: List<TextBlock> = book.loadSection(0)
+            assertEquals(1, blocks.size)
+            assertEquals(line, (blocks.single() as TextBlock.Paragraph).text)
         }
     }
 
@@ -80,13 +103,147 @@ public class TxtOpenerTest {
             val temp: File = File.createTempFile("reader-", ".txt")
             try {
                 temp.writeBytes(fixture("large.txt"))
-                val book: Book = TxtOpener(sectionSizeBytes = 128).open(BookSource.FileSource(temp))
+                val book: Book = TxtOpener(sectionSizeBytes = 128).open(BookSource.FileSource(temp.toOkioPath()))
                 assertTrue(book.sectionCount > 1)
                 assertTrue(book.loadSection(book.sectionCount - 1).isNotEmpty())
                 book.close()
             } finally {
                 temp.delete()
             }
+        }
+    }
+
+    @Test
+    public fun `custom seekable source is read without full buffering`() {
+        runBlocking {
+            val bytes: ByteArray = fixture("large.txt")
+            val source = ThrowingOpenSeekableSource(bytes)
+            val book: Book = TxtOpener(sectionSizeBytes = 128).open(source)
+
+            assertTrue(book.sectionCount > 1)
+            assertTrue(book.loadSection(0).isNotEmpty())
+        }
+    }
+
+    @Test
+    public fun `custom stream-only source is read section by section`() {
+        runBlocking {
+            val bytes: ByteArray = fixture("large.txt")
+            val source = StreamOnlyBookSource(bytes)
+            val book: Book = TxtOpener(sectionSizeBytes = 128).open(source)
+
+            assertTrue(book.sectionCount > 1)
+            val paragraphs: List<String> = (0 until book.sectionCount).flatMap { index: Int ->
+                book.loadSection(index).filterIsInstance<TextBlock.Paragraph>().map { it.text }
+            }
+            val expected: List<String> = String(bytes, Charsets.UTF_8)
+                .lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toList()
+            assertEquals(expected, paragraphs)
+            assertTrue(source.openCount >= book.sectionCount)
+        }
+    }
+
+    @Test
+    public fun `cancelling open stops indexing large txt`() {
+        runBlocking {
+            val source = CancellingSeekableSource(size = 8L * 1024L * 1024L)
+            val job = launch(start = CoroutineStart.LAZY, context = Dispatchers.Default) {
+                val failure = runCatching {
+                    TxtOpener(sectionSizeBytes = 64).open(source)
+                }.exceptionOrNull()
+                assertTrue(failure is CancellationException)
+            }
+            source.onFirstRead = { job.cancel() }
+            job.start()
+            job.join()
+            assertTrue(source.cancelledDuringIndexing)
+        }
+    }
+
+    private class ThrowingOpenSeekableSource(
+        private val bytes: ByteArray,
+    ) : SeekableBookSource {
+        override val name: String = "seekable.txt"
+        override val size: Long = bytes.size.toLong()
+
+        override fun open(): Source = error("Sequential open must not be used for seekable sources")
+
+        override fun openSeekable(): SeekableSource = BytesHandle(bytes)
+    }
+
+    private class BytesHandle(
+        private val bytes: ByteArray,
+    ) : SeekableSource {
+        override val size: Long = bytes.size.toLong()
+
+        override fun read(offset: Long, length: Int): ByteArray {
+            val start = offset.toInt()
+            if (start >= bytes.size) return ByteArray(0)
+            return bytes.copyOfRange(start, minOf(start + length, bytes.size))
+        }
+
+        override fun close(): Unit = Unit
+    }
+
+    private class StreamOnlyBookSource(
+        private val bytes: ByteArray,
+    ) : BookSource {
+        override val name: String = "stream.txt"
+        var openCount: Int = 0
+
+        override fun open(): Source {
+            openCount++
+            return object : Source {
+                private var position: Int = 0
+                private var closed: Boolean = false
+
+                override fun read(sink: Buffer, byteCount: Long): Long {
+                    check(!closed)
+                    if (position >= bytes.size) return -1L
+                    val count = minOf(byteCount, (bytes.size - position).toLong(), 1024L).toInt()
+                    sink.write(bytes, position, count)
+                    position += count
+                    return count.toLong()
+                }
+
+                override fun timeout(): okio.Timeout = okio.Timeout.NONE
+
+                override fun close() {
+                    closed = true
+                }
+            }
+        }
+    }
+
+    private class CancellingSeekableSource(
+        override val size: Long,
+    ) : SeekableBookSource {
+        override val name: String = "cancel.txt"
+        var onFirstRead: () -> Unit = {}
+        var cancelledDuringIndexing: Boolean = false
+        private var reads: Int = 0
+
+        override fun open(): Source = error("Sequential open must not be used for seekable sources")
+
+        override fun openSeekable(): SeekableSource = object : SeekableSource {
+            override val size: Long = this@CancellingSeekableSource.size
+
+            override fun read(offset: Long, length: Int): ByteArray {
+                reads++
+                if (reads == 1) onFirstRead()
+                if (reads > 8) {
+                    cancelledDuringIndexing = false
+                    error("Indexer did not observe cancellation")
+                }
+                cancelledDuringIndexing = true
+                val count = minOf(length.toLong(), size - offset).coerceAtLeast(0L).toInt()
+                return ByteArray(count) { '\n'.code.toByte() }
+            }
+
+            override fun close(): Unit = Unit
         }
     }
 

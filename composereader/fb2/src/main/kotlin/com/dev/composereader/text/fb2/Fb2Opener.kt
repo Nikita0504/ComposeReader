@@ -14,13 +14,12 @@ import com.dev.composereader.text.fb2.cache.Fb2IndexEntry
 import com.dev.composereader.text.fb2.parser.Fb2Parser
 import com.dev.composereader.text.fb2.parser.Fb2Section
 import com.dev.composereader.text.fb2.parser.ParsedFb2
-import java.io.ByteArrayInputStream
-import java.io.File
-import java.io.InputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import okio.FileSystem
+import okio.Path
 import org.kxml2.io.KXmlParser
 import org.xmlpull.v1.XmlPullParser
 
@@ -33,7 +32,7 @@ import org.xmlpull.v1.XmlPullParser
  */
 public class Fb2Opener internal constructor(
     private val newParser: () -> XmlPullParser,
-    private val cacheRoot: File?,
+    private val cacheRoot: Path?,
     private val cacheKeyOf: (BookSource) -> Fb2CacheKey,
 ) : BookOpener {
 
@@ -49,7 +48,7 @@ public class Fb2Opener internal constructor(
      * caches are rebuilt when the source changes.
      */
     public constructor(
-        cacheRoot: File,
+        cacheRoot: Path,
         cacheKeyOf: (BookSource) -> Fb2CacheKey,
     ) : this({ KXmlParser() }, cacheRoot, cacheKeyOf)
 
@@ -62,11 +61,11 @@ public class Fb2Opener internal constructor(
             ?.substringBeforeLast('.')
             ?.takeIf { it.isNotBlank() }
         val resources: suspend (String) -> ByteArray? = resourceLoader(source)
-        val root: File? = cacheRoot
+        val root: Path? = cacheRoot
 
         if (root != null) {
             val key: Fb2CacheKey = cacheKeyOf(source)
-            val dir = File(root, key.dirName)
+            val dir: Path = root.resolve(key.dirName)
             val cache: Fb2Cache = Fb2Cache.openOrNull(dir, key) ?: buildCache(source, key, dir)
             val index: Fb2Index = cache.index
             val toc: List<TocEntry> = index.entries.mapIndexedNotNull { i: Int, e: Fb2IndexEntry ->
@@ -91,7 +90,7 @@ public class Fb2Opener internal constructor(
                 onClose = { cache.close() },
             )
         } else {
-            val parsed: ParsedFb2 = source.openStream().use { stream ->
+            val parsed: ParsedFb2 = source.open().use { stream ->
                 Fb2Parser.parse(stream, newParser) { ensureActive() }
             }
             TextBook(
@@ -113,23 +112,27 @@ public class Fb2Opener internal constructor(
         }
     }
 
-    private suspend fun CoroutineScope.buildCache(source: BookSource, key: Fb2CacheKey, dir: File): Fb2Cache {
-        val tmp = File(dir.parentFile, dir.name + ".tmp")
-        tmp.deleteRecursively()
-        check(tmp.mkdirs()) { "Cannot create FB2 cache directory" }
+    private suspend fun CoroutineScope.buildCache(source: BookSource, key: Fb2CacheKey, dir: Path): Fb2Cache {
+        val fileSystem = FileSystem.SYSTEM
+        val parent: Path = checkNotNull(dir.parent) { "FB2 cache directory must have a parent" }
+        val tmp: Path = parent.resolve(dir.name + ".tmp")
+        fileSystem.deleteRecursively(tmp, mustExist = false)
+        fileSystem.createDirectories(tmp)
         try {
             Fb2CacheWriter(tmp).use { writer ->
-                val metadata: BookMetadata = source.openStream().use { stream ->
+                val metadata: BookMetadata = source.open().use { stream ->
                     Fb2Parser.parseStreaming(stream, newParser, checkCancelled = { ensureActive() }) {
                         writer.append(it)
                     }
                 }
                 writer.finish(metadata, key)
             }
-            if (dir.exists()) check(dir.deleteRecursively()) { "Cannot replace FB2 cache" }
-            check(tmp.renameTo(dir)) { "Cannot publish FB2 cache" }
+            if (fileSystem.exists(dir)) {
+                fileSystem.deleteRecursively(dir, mustExist = true)
+            }
+            fileSystem.atomicMove(tmp, dir)
         } finally {
-            tmp.deleteRecursively()
+            runCatching { fileSystem.deleteRecursively(tmp, mustExist = false) }
         }
         return checkNotNull(Fb2Cache.openOrNull(dir, key)) { "FB2 cache is unreadable" }
     }
@@ -139,10 +142,5 @@ public class Fb2Opener internal constructor(
         return { ref: String ->
             withContext(Dispatchers.IO) { loader.load(ref) }
         }
-    }
-
-    private fun BookSource.openStream(): InputStream = when (this) {
-        is BookSource.BytesSource -> ByteArrayInputStream(bytes)
-        else -> open()
     }
 }

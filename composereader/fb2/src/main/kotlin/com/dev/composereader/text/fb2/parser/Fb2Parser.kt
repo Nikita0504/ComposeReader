@@ -3,11 +3,12 @@
 import com.dev.composereader.core.model.BookMetadata
 import com.dev.composereader.core.model.SpanType
 import com.dev.composereader.core.model.TextBlock
+import okio.ByteString.Companion.decodeBase64
+import okio.Source
+import okio.buffer
 import org.kxml2.io.KXmlParser
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserException
-import java.io.InputStream
-import java.util.Base64
 
 internal typealias PullParserFactory = () -> XmlPullParser
 
@@ -24,7 +25,7 @@ internal object Fb2Parser {
     private val PARAGRAPH_TAGS: Set<String> = setOf("p", "v", "subtitle", "text-author")
 
     fun parse(
-        input: InputStream,
+        input: Source,
         newParser: PullParserFactory = { KXmlParser() },
         checkCancelled: () -> Unit = {},
     ): ParsedFb2 {
@@ -40,7 +41,7 @@ internal object Fb2Parser {
      * Only one piece is held in memory at a time.
      */
     fun parseStreaming(
-        input: InputStream,
+        input: Source,
         newParser: PullParserFactory = { KXmlParser() },
         maxSectionChars: Int = DEFAULT_MAX_SECTION_CHARS,
         checkCancelled: () -> Unit = {},
@@ -48,7 +49,7 @@ internal object Fb2Parser {
     ): BookMetadata {
         require(maxSectionChars > 0) { "maxSectionChars must be positive" }
         val parser: XmlPullParser = newParser().apply {
-            setInput(openFb2Reader(input, skipBinaries = true))
+            setInput(openFb2Reader(input.buffer().inputStream(), skipBinaries = true))
         }
         var depth = 0
         var piece: MutablePiece? = null
@@ -161,12 +162,12 @@ internal object Fb2Parser {
 
     /** Second pass: decodes a single [binary] by [id] without keeping other binaries in memory. */
     fun readBinary(
-        input: InputStream,
+        input: Source,
         id: String,
         newParser: PullParserFactory = { KXmlParser() },
     ): ByteArray? {
         val parser: XmlPullParser = newParser().apply {
-            setInput(openFb2Reader(input, skipBinaries = false))
+            setInput(openFb2Reader(input.buffer().inputStream(), skipBinaries = false))
         }
         var event: Int = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
@@ -177,7 +178,7 @@ internal object Fb2Parser {
                     } catch (error: XmlPullParserException) {
                         return null
                     }
-                    return runCatching { Base64.getMimeDecoder().decode(base64) }.getOrNull()
+                    return runCatching { base64.decodeBase64()?.toByteArray() }.getOrNull()
                 }
                 parser.skipElement()
             }
