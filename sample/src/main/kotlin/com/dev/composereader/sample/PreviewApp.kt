@@ -49,7 +49,7 @@ import com.dev.composereader.compose.selection.SelectionAction
 import com.dev.composereader.compose.state.ReaderState
 import com.dev.composereader.compose.style.ReaderStyle
 import com.dev.composereader.core.model.Book
-import com.dev.composereader.core.model.TextAnchor
+import com.dev.composereader.core.model.TextSelection
 import com.dev.composereader.core.model.TocEntry
 import com.dev.composereader.text.fb2.Fb2Opener
 import com.dev.composereader.text.txt.TxtOpener
@@ -287,10 +287,10 @@ internal fun PreviewApp() {
                         style = style,
                         highlights = highlights,
                         selectionActions = selectionActions,
-                        onSelectionAction = { action: SelectionAction, anchor: TextAnchor ->
+                        onSelectionAction = { action: SelectionAction, selection: TextSelection ->
                             when (action.id) {
                                 COPY_ACTION_ID -> {
-                                    val selectedText: String = anchor.selectedText
+                                    val selectedText: String = selection.selectedText
                                     scope.launch {
                                         clipboard.setClipEntry(
                                             ClipEntry(
@@ -301,12 +301,15 @@ internal fun PreviewApp() {
                                     }
                                 }
                                 HIGHLIGHT_ACTION_ID -> {
-                                    highlights = highlights + TextHighlight(
-                                        anchor = anchor,
-                                        backgroundColor = Color(0x66FFC107),
-                                    )
+                                    val addedHighlights: List<TextHighlight> = selection.anchors.map { anchor ->
+                                        TextHighlight(
+                                            anchor = anchor,
+                                            backgroundColor = Color(0x66FFC107),
+                                        )
+                                    }
+                                    highlights = highlights + addedHighlights
                                     scope.launch {
-                                        snackbarHostState.showSnackbar("Highlighted: ${anchor.selectedText}")
+                                        snackbarHostState.showSnackbar("Highlighted: ${selection.selectedText}")
                                     }
                                 }
                             }

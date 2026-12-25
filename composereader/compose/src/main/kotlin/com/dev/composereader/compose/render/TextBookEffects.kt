@@ -102,12 +102,15 @@ internal fun PrefetchSections(
 }
 
 @Composable
-internal fun ClearSelectionOnScroll(state: ReaderState) {
-    LaunchedEffect(state) {
+internal fun ClearSelectionOnScroll(
+    state: ReaderState,
+    controller: TextSelectionController,
+) {
+    LaunchedEffect(state, controller) {
         snapshotFlow { state.listState.isScrollInProgress }
             .distinctUntilChanged()
             .collect { scrolling: Boolean ->
-                if (scrolling) state.clearSelection()
+                if (scrolling && !controller.isSelecting) state.clearSelection()
             }
     }
 }

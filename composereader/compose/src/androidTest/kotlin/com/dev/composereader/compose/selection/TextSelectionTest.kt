@@ -16,9 +16,9 @@ import com.dev.composereader.compose.registry.ReaderRegistry
 import com.dev.composereader.compose.render.TextBookRenderer
 import com.dev.composereader.compose.state.ReaderState
 import com.dev.composereader.core.model.BookMetadata
-import com.dev.composereader.core.model.TextAnchor
 import com.dev.composereader.core.model.TextBlock
 import com.dev.composereader.core.model.TextBook
+import com.dev.composereader.core.model.TextSelection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -37,8 +37,8 @@ public class TextSelectionTest {
     public fun longPressSelectsTextAndActionCallbackClearsSelection() {
         val book = testBook()
         lateinit var state: ReaderState
-        var actionAnchor: TextAnchor? = null
-        val changes: MutableList<TextAnchor?> = mutableListOf()
+        var actionSelection: TextSelection? = null
+        val changes: MutableList<TextSelection?> = mutableListOf()
 
         rule.setContent {
             val readerState = rememberReaderState()
@@ -48,8 +48,10 @@ public class TextSelectionTest {
                 registry = ReaderRegistry(renderers = listOf(TextBookRenderer())),
                 state = readerState,
                 selectionActions = listOf(SelectionAction(id = "copy", label = "Copy")),
-                onSelectionChange = { selection: TextAnchor? -> changes += selection },
-                onSelectionAction = { _: SelectionAction, anchor: TextAnchor -> actionAnchor = anchor },
+                onSelectionChange = { selection: TextSelection? -> changes += selection },
+                onSelectionAction = { _: SelectionAction, selection: TextSelection ->
+                    actionSelection = selection
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -58,17 +60,18 @@ public class TextSelectionTest {
         rule.onNodeWithText("Hello world").performTouchInput { longClick() }
         rule.waitUntil(timeoutMillis = 5_000) { state.activeSelection != null }
 
-        val selected: TextAnchor? = state.activeSelection
-        assertNotNull(selected)
-        assertTrue(selected?.selectedText?.isNotEmpty() == true)
-        assertEquals(0, selected?.sectionIndex)
-        assertEquals(0, selected?.blockIndex)
+        val selected: TextSelection = state.activeSelection
+            ?: error("Selection was not created")
+        val anchor = selected.anchors.single()
+        assertTrue(anchor.selectedText.isNotEmpty())
+        assertEquals(0, anchor.sectionIndex)
+        assertEquals(0, anchor.blockIndex)
 
         rule.onNodeWithText("Copy").assertIsDisplayed().performClick()
         rule.waitUntil(timeoutMillis = 5_000) {
-            actionAnchor != null && state.activeSelection == null
+            actionSelection != null && state.activeSelection == null
         }
-        assertEquals(selected, actionAnchor)
+        assertEquals(selected, actionSelection)
         rule.waitUntil(timeoutMillis = 5_000) {
             changes.isNotEmpty() && changes.last() == null
         }
@@ -100,12 +103,111 @@ public class TextSelectionTest {
         }
         rule.waitUntil(timeoutMillis = 5_000) { state.activeSelection != null }
 
-        val selected: TextAnchor = state.activeSelection
+        val selection: TextSelection = state.activeSelection
             ?: error("Selection was not created")
-        assertEquals(0, selected.start)
-        assertTrue(selected.end > 5)
-        assertTrue(selected.selectedText.startsWith("Hello"))
-        assertEquals("Hello world".substring(selected.start, selected.end), selected.selectedText)
+        val anchor = selection.anchors.single()
+        assertEquals(0, anchor.start)
+        assertTrue(anchor.end > 5)
+        assertTrue(anchor.selectedText.startsWith("Hello"))
+        assertEquals("Hello world".substring(anchor.start, anchor.end), anchor.selectedText)
+    }
+
+    @Test
+    public fun dragAcrossBlocksCreatesMultiBlockSelectionWithSingleMenu() {
+        val book = testBook()
+        lateinit var state: ReaderState
+
+        rule.setContent {
+            val readerState = rememberReaderState()
+            state = readerState
+            ReaderHost(
+                book = book,
+                registry = ReaderRegistry(renderers = listOf(TextBookRenderer())),
+                state = readerState,
+                selectionActions = listOf(SelectionAction(id = "copy", label = "Copy")),
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        rule.waitForIdle()
+        val firstBounds = rule.onNodeWithText("Hello world").fetchSemanticsNode().boundsInRoot
+        val secondBounds = rule.onNodeWithText("Second paragraph").fetchSemanticsNode().boundsInRoot
+
+        rule.onNodeWithText("Hello world").performTouchInput {
+            down(Offset(x = 2f, y = center.y))
+            advanceEventTime(600)
+            moveTo(
+                Offset(
+                    x = secondBounds.center.x - firstBounds.left,
+                    y = secondBounds.center.y - firstBounds.top,
+                ),
+            )
+            up()
+        }
+        rule.waitUntil(timeoutMillis = 5_000) { state.activeSelection != null }
+
+        val selection: TextSelection = state.activeSelection
+            ?: error("Selection was not created")
+        assertEquals(2, selection.anchors.size)
+        assertEquals(0, selection.anchors.first().blockIndex)
+        assertEquals(1, selection.anchors.last().blockIndex)
+        assertTrue(selection.anchors.first().selectedText.startsWith("Hello"))
+        assertTrue(selection.anchors.last().selectedText.isNotEmpty())
+        assertEquals(
+            selection.anchors.joinToString("\n") { anchor -> anchor.selectedText },
+            selection.selectedText,
+        )
+        rule.onNodeWithText("Copy").assertIsDisplayed()
+    }
+
+    @Test
+    public fun dragAcrossSectionsCreatesSelectionAcrossSections() {
+        val book = TextBook(
+            metadata = BookMetadata(title = "Sections"),
+            toc = emptyList(),
+            sectionCount = 2,
+            sectionLoader = { index: Int ->
+                listOf(TextBlock.Paragraph("Section $index paragraph"))
+            },
+        )
+        lateinit var state: ReaderState
+
+        rule.setContent {
+            val readerState = rememberReaderState()
+            state = readerState
+            ReaderHost(
+                book = book,
+                registry = ReaderRegistry(renderers = listOf(TextBookRenderer())),
+                state = readerState,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        rule.waitForIdle()
+        val firstBounds = rule.onNodeWithText("Section 0 paragraph").fetchSemanticsNode().boundsInRoot
+        val secondBounds = rule.onNodeWithText("Section 1 paragraph").fetchSemanticsNode().boundsInRoot
+
+        rule.onNodeWithText("Section 0 paragraph").performTouchInput {
+            down(Offset(x = 2f, y = center.y))
+            advanceEventTime(600)
+            moveTo(
+                Offset(
+                    x = secondBounds.center.x - firstBounds.left,
+                    y = secondBounds.center.y - firstBounds.top,
+                ),
+            )
+            up()
+        }
+        rule.waitUntil(timeoutMillis = 5_000) { state.activeSelection != null }
+
+        val selection: TextSelection = state.activeSelection
+            ?: error("Selection was not created")
+        assertEquals(2, selection.anchors.size)
+        assertEquals(listOf(0, 1), selection.anchors.map { it.sectionIndex })
+        assertEquals(
+            selection.anchors.joinToString("\n") { anchor -> anchor.selectedText },
+            selection.selectedText,
+        )
     }
 
     @Test

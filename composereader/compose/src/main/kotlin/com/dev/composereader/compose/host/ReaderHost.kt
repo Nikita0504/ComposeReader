@@ -21,7 +21,7 @@ import com.dev.composereader.compose.state.ReaderState
 import com.dev.composereader.compose.style.ReaderStyle
 import com.dev.composereader.core.model.Book
 import com.dev.composereader.core.model.Locator
-import com.dev.composereader.core.model.TextAnchor
+import com.dev.composereader.core.model.TextSelection
 
 /**
  * Creates and remembers a [ReaderState] across recompositions and configuration changes.
@@ -53,8 +53,8 @@ public fun ReaderHost(
     style: ReaderStyle = ReaderStyle(),
     highlights: List<TextHighlight> = emptyList(),
     selectionActions: List<SelectionAction> = emptyList(),
-    onSelectionChange: ((TextAnchor?) -> Unit)? = null,
-    onSelectionAction: ((SelectionAction, TextAnchor) -> Unit)? = null,
+    onSelectionChange: ((TextSelection?) -> Unit)? = null,
+    onSelectionAction: ((SelectionAction, TextSelection) -> Unit)? = null,
 ) {
     val renderer: BookRenderer<Book>? = remember(book, registry) { registry.findRenderer(book) }
 
@@ -65,7 +65,7 @@ public fun ReaderHost(
 
     val latestOnSelectionChange = rememberUpdatedState(onSelectionChange)
     LaunchedEffect(state) {
-        snapshotFlow { state.activeSelection }.collect { selection: TextAnchor? ->
+        snapshotFlow { state.activeSelection }.collect { selection: TextSelection? ->
             latestOnSelectionChange.value?.invoke(selection)
         }
     }

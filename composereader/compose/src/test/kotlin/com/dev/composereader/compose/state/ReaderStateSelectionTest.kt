@@ -1,6 +1,7 @@
 package com.dev.composereader.compose.state
 
 import com.dev.composereader.core.model.TextAnchor
+import com.dev.composereader.core.model.TextSelection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -10,17 +11,21 @@ public class ReaderStateSelectionTest {
     @Test
     public fun `active selection can be set and cleared`() {
         val state = ReaderState()
-        val anchor = TextAnchor(
-            sectionIndex = 1,
-            blockIndex = 2,
-            start = 3,
-            end = 8,
-            selectedText = "hello",
+        val selection = TextSelection(
+            listOf(
+                TextAnchor(
+                    sectionIndex = 1,
+                    blockIndex = 2,
+                    start = 3,
+                    end = 8,
+                    selectedText = "hello",
+                ),
+            ),
         )
 
         assertNull(state.activeSelection)
-        state.updateSelection(anchor)
-        assertEquals(anchor, state.activeSelection)
+        state.updateSelection(selection)
+        assertEquals(selection, state.activeSelection)
         state.clearSelection()
         assertNull(state.activeSelection)
     }
@@ -28,14 +33,18 @@ public class ReaderStateSelectionTest {
     @Test
     public fun `unbind clears active selection`() {
         val state = ReaderState()
-        val anchor = TextAnchor(
-            sectionIndex = 0,
-            blockIndex = 0,
-            start = 0,
-            end = 1,
-            selectedText = "a",
+        val selection = TextSelection(
+            listOf(
+                TextAnchor(
+                    sectionIndex = 0,
+                    blockIndex = 0,
+                    start = 0,
+                    end = 1,
+                    selectedText = "a",
+                ),
+            ),
         )
-        state.updateSelection(anchor)
+        state.updateSelection(selection)
 
         state.unbindBook()
 

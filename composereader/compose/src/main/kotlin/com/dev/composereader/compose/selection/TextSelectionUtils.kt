@@ -1,8 +1,15 @@
 package com.dev.composereader.compose.selection
 
 import com.dev.composereader.core.model.TextAnchor
+import com.dev.composereader.core.model.TextBlock
 
 internal const val ANCHOR_CONTEXT_LIMIT: Int = TextAnchor.MAX_CONTEXT_LENGTH
+
+internal fun TextBlock.selectableTextOrNull(): String? = when (this) {
+    is TextBlock.Paragraph -> text
+    is TextBlock.Heading -> text
+    is TextBlock.Image -> null
+}
 
 /**
  * Builds a [TextAnchor] for [start, end) inside [blockText].

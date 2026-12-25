@@ -12,6 +12,7 @@ import com.dev.composereader.compose.state.ReaderState
 import com.dev.composereader.core.model.TextAnchor
 import com.dev.composereader.core.model.TextBlock
 import com.dev.composereader.core.model.TextBook
+import com.dev.composereader.core.model.TextSelection
 
 @Composable
 internal fun BlockContent(
@@ -22,11 +23,13 @@ internal fun BlockContent(
     block: TextBlock,
     highlights: List<TextHighlight>,
     activeSelection: TextAnchor?,
+    showSelectionMenu: Boolean,
+    selectionController: TextSelectionController,
     state: ReaderState,
     selectionBackgroundColor: Color,
     selectionTextColor: Color,
     selectionActions: List<SelectionAction>,
-    onSelectionAction: ((SelectionAction, TextAnchor) -> Unit)?,
+    onSelectionAction: ((SelectionAction, TextSelection) -> Unit)?,
     paragraphStyle: TextStyle,
     headingColor: Color,
     headingFontFamily: FontFamily?,
@@ -40,9 +43,11 @@ internal fun BlockContent(
             style = paragraphStyle,
             highlights = highlights,
             selection = activeSelection,
+            showSelectionMenu = showSelectionMenu,
             sectionIndex = sectionIndex,
             blockIndex = blockIndex,
             state = state,
+            controller = selectionController,
             selectionBackgroundColor = selectionBackgroundColor,
             selectionTextColor = selectionTextColor,
             selectionActions = selectionActions,
@@ -68,9 +73,11 @@ internal fun BlockContent(
                 ),
                 highlights = highlights,
                 selection = activeSelection,
+                showSelectionMenu = showSelectionMenu,
                 sectionIndex = sectionIndex,
                 blockIndex = blockIndex,
                 state = state,
+                controller = selectionController,
                 selectionBackgroundColor = selectionBackgroundColor,
                 selectionTextColor = selectionTextColor,
                 selectionActions = selectionActions,

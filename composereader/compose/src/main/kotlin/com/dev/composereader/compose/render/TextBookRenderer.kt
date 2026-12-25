@@ -17,6 +17,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.dev.composereader.compose.selection.SelectionAction
@@ -26,6 +27,7 @@ import com.dev.composereader.core.model.Book
 import com.dev.composereader.core.model.TextAnchor
 import com.dev.composereader.core.model.TextBlock
 import com.dev.composereader.core.model.TextBook
+import com.dev.composereader.core.model.TextSelection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -48,17 +50,24 @@ public class TextBookRenderer(
         modifier: Modifier,
         highlights: List<TextHighlight>,
         selectionActions: List<SelectionAction>,
-        onSelectionAction: ((SelectionAction, TextAnchor) -> Unit)?,
+        onSelectionAction: ((SelectionAction, TextSelection) -> Unit)?,
     ) {
         val coverRef: String? = book.metadata.coverImageRef
         val bookId: Int = remember(book) { System.identityHashCode(book) }
         val highlightsByBlock: Map<BlockKey, List<TextHighlight>> = remember(highlights) {
             groupHighlightsByBlock(highlights)
         }
+        val selectionController: TextSelectionController = remember(book, bookId, state) {
+            TextSelectionController(
+                sectionBlocksProvider = { sectionIndex: Int ->
+                    state.cachedSection(bookId = bookId, sectionIndex = sectionIndex)
+                },
+            )
+        }
 
         TrackReadingPosition(book = book, state = state)
         PrefetchSections(book = book, bookId = bookId, state = state)
-        ClearSelectionOnScroll(state = state)
+        ClearSelectionOnScroll(state = state, controller = selectionController)
 
         val textColor: Color = style.textColor.takeIf { it != Color.Unspecified }
             ?: MaterialTheme.colorScheme.onBackground
@@ -72,7 +81,17 @@ public class TextBookRenderer(
         )
         val selectionBackgroundColor: Color = style.selectionBackgroundColor.takeIf { it != Color.Unspecified }
             ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-        val activeSelection: TextAnchor? = state.activeSelection
+        val activeSelection: TextSelection? = state.activeSelection
+        val selectionAnchorsByBlock: Map<BlockKey, TextAnchor> = remember(activeSelection) {
+            activeSelection?.anchors
+                ?.associateBy { anchor: TextAnchor -> BlockKey(anchor.sectionIndex, anchor.blockIndex) }
+                .orEmpty()
+        }
+        val menuBlockKey: BlockKey? = remember(activeSelection) {
+            activeSelection?.anchors?.lastOrNull()?.let { anchor: TextAnchor ->
+                BlockKey(sectionIndex = anchor.sectionIndex, blockIndex = anchor.blockIndex)
+            }
+        }
 
         val backgroundModifier: Modifier = if (style.backgroundColor != Color.Unspecified) {
             Modifier.background(style.backgroundColor)
@@ -82,7 +101,12 @@ public class TextBookRenderer(
 
         LazyColumn(
             state = state.listState,
-            modifier = modifier.fillMaxSize().then(backgroundModifier),
+            modifier = modifier
+                .fillMaxSize()
+                .then(backgroundModifier)
+                .onGloballyPositioned { coordinates ->
+                    selectionController.updateViewport(coordinates)
+                },
             contentPadding = PaddingValues(
                 horizontal = style.horizontalPadding,
                 vertical = style.verticalPadding,
@@ -124,19 +148,17 @@ public class TextBookRenderer(
                             val isDuplicateCover: Boolean = coverRef != null && index == 0 && blockIndex == 0 &&
                                 block is TextBlock.Image && block.ref == coverRef
                             if (!isDuplicateCover) {
-                                val blockSelection: TextAnchor? = activeSelection?.takeIf { anchor: TextAnchor ->
-                                    anchor.sectionIndex == index && anchor.blockIndex == blockIndex
-                                }
+                                val blockKey = BlockKey(sectionIndex = index, blockIndex = blockIndex)
                                 BlockContent(
                                     book = book,
                                     bookId = bookId,
                                     sectionIndex = index,
                                     blockIndex = blockIndex,
                                     block = block,
-                                    highlights = highlightsByBlock[
-                                        BlockKey(sectionIndex = index, blockIndex = blockIndex),
-                                    ].orEmpty(),
-                                    activeSelection = blockSelection,
+                                    highlights = highlightsByBlock[blockKey].orEmpty(),
+                                    activeSelection = selectionAnchorsByBlock[blockKey],
+                                    showSelectionMenu = blockKey == menuBlockKey,
+                                    selectionController = selectionController,
                                     state = state,
                                     selectionBackgroundColor = selectionBackgroundColor,
                                     selectionTextColor = style.selectionTextColor,
