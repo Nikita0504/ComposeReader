@@ -16,7 +16,10 @@ public interface BookRenderer<B : Book> {
     public fun supports(book: Book): Boolean
 
     /**
-     * Renders [book] using [state] and [style].
+     * Renders [book] using [state], [style], and application-supplied [highlights].
+     *
+     * @param highlights Highlights to draw over text ranges; renderers that do not
+     * support text highlights may ignore this parameter.
      */
     @Composable
     public fun Render(
@@ -24,5 +27,6 @@ public interface BookRenderer<B : Book> {
         state: ReaderState,
         style: ReaderStyle,
         modifier: Modifier = Modifier,
+        highlights: List<TextHighlight> = emptyList(),
     )
 }

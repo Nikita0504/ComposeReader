@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.dev.composereader.compose.registry.ReaderRegistry
 import com.dev.composereader.compose.render.BookRenderer
+import com.dev.composereader.compose.render.TextHighlight
 import com.dev.composereader.compose.state.ReaderState
 import com.dev.composereader.compose.style.ReaderStyle
 import com.dev.composereader.core.model.Book
@@ -31,6 +32,8 @@ public fun rememberReaderState(
 
 /**
  * Hosts a renderer selected from [registry] for [book].
+ *
+ * @param highlights Application-owned highlights to paint over text ranges.
  */
 @Composable
 public fun ReaderHost(
@@ -39,6 +42,7 @@ public fun ReaderHost(
     modifier: Modifier = Modifier,
     state: ReaderState = rememberReaderState(),
     style: ReaderStyle = ReaderStyle(),
+    highlights: List<TextHighlight> = emptyList(),
 ) {
     val renderer: BookRenderer<Book>? = remember(book, registry) { registry.findRenderer(book) }
 
@@ -63,5 +67,6 @@ public fun ReaderHost(
         state = state,
         style = style,
         modifier = modifier,
+        highlights = highlights,
     )
 }

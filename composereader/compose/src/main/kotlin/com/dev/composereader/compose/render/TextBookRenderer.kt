@@ -45,9 +45,13 @@ public class TextBookRenderer(
         state: ReaderState,
         style: ReaderStyle,
         modifier: Modifier,
+        highlights: List<TextHighlight>,
     ) {
         val coverRef: String? = book.metadata.coverImageRef
         val bookId: Int = remember(book) { System.identityHashCode(book) }
+        val highlightsByBlock: Map<BlockKey, List<TextHighlight>> = remember(highlights) {
+            groupHighlightsByBlock(highlights)
+        }
 
         TrackReadingPosition(book = book, state = state)
         PrefetchSections(book = book, bookId = bookId, state = state)
@@ -118,6 +122,9 @@ public class TextBookRenderer(
                                         book = book,
                                         bookId = bookId,
                                         block = block,
+                                        highlights = highlightsByBlock[
+                                            BlockKey(sectionIndex = index, blockIndex = blockIndex),
+                                        ].orEmpty(),
                                         paragraphStyle = paragraphStyle,
                                         headingColor = textColor,
                                         headingFontFamily = style.fontFamily,
