@@ -2,6 +2,7 @@ package com.dev.composereader.compose.render
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import com.dev.composereader.core.model.SpanType
@@ -87,6 +88,38 @@ public class TextBlockAnnotatedStringTest {
         assertTrue(result.spanStyles.any { it.item.background == Color.Yellow })
         assertEquals(1, result.getLinkAnnotations(start = 0, end = 4).size)
         assertTrue(clicks.isEmpty())
+    }
+
+    @Test
+    public fun `active selection overlay is applied after highlights and before semantic spans`() {
+        val result: AnnotatedString = buildBlockAnnotatedString(
+            text = "hello",
+            spans = listOf(TextSpan(start = 0, end = 5, type = SpanType.Italic)),
+            highlights = listOf(
+                TextHighlight(
+                    anchor = anchor(start = 0, end = 5, text = "hello"),
+                    backgroundColor = Color.Yellow,
+                ),
+            ),
+            onLinkClick = null,
+            selection = anchor(start = 1, end = 4, text = "ell"),
+            selectionBackgroundColor = Color.Blue,
+            selectionTextColor = Color.White,
+        )
+
+        val highlightIndex: Int = result.spanStyles.indexOfFirst { range ->
+            range.start == 0 && range.end == 5 && range.item.background == Color.Yellow
+        }
+        val selectionIndex: Int = result.spanStyles.indexOfFirst { range ->
+            range.start == 1 && range.end == 4 &&
+                range.item.background == Color.Blue && range.item.color == Color.White
+        }
+        val semanticIndex: Int = result.spanStyles.indexOfFirst { range ->
+            range.item.fontStyle == FontStyle.Italic
+        }
+        assertTrue(highlightIndex >= 0)
+        assertTrue(selectionIndex > highlightIndex)
+        assertTrue(semanticIndex > selectionIndex)
     }
 
     private fun anchor(start: Int, end: Int, text: String): TextAnchor = TextAnchor(

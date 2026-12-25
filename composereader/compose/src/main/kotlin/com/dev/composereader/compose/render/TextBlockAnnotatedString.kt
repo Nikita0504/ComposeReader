@@ -10,6 +10,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import com.dev.composereader.core.model.SpanType
+import com.dev.composereader.core.model.TextAnchor
 import com.dev.composereader.core.model.TextSpan
 
 internal fun buildBlockAnnotatedString(
@@ -17,6 +18,9 @@ internal fun buildBlockAnnotatedString(
     spans: List<TextSpan>,
     highlights: List<TextHighlight>,
     onLinkClick: ((String) -> Unit)?,
+    selection: TextAnchor? = null,
+    selectionBackgroundColor: Color = Color.Unspecified,
+    selectionTextColor: Color = Color.Unspecified,
 ): AnnotatedString = buildAnnotatedString {
     append(text)
 
@@ -32,6 +36,23 @@ internal fun buildBlockAnnotatedString(
         val end: Int = highlight.anchor.end.coerceIn(start, text.length)
         if (end <= start) continue
         addStyle(highlight.toSpanStyle(), start, end)
+    }
+
+    if (selection != null) {
+        val start: Int = selection.start.coerceIn(0, text.length)
+        val end: Int = selection.end.coerceIn(start, text.length)
+        if (end > start &&
+            (selectionBackgroundColor != Color.Unspecified || selectionTextColor != Color.Unspecified)
+        ) {
+            addStyle(
+                SpanStyle(
+                    background = selectionBackgroundColor,
+                    color = selectionTextColor,
+                ),
+                start,
+                end,
+            )
+        }
     }
 
     for (span: TextSpan in spans) {

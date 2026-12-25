@@ -25,6 +25,10 @@ import androidx.compose.ui.unit.sp
  * @property paragraphSpacing Vertical spacing between section blocks/items.
  * @property textColor Text color; [Color.Unspecified] uses theme default.
  * @property backgroundColor Background color; [Color.Unspecified] uses theme default.
+ * @property selectionBackgroundColor Background of the active text selection;
+ * [Color.Unspecified] uses the theme primary color with reduced alpha.
+ * @property selectionTextColor Text color of the active text selection;
+ * [Color.Unspecified] leaves the block text color unchanged.
  */
 @Immutable
 public data class ReaderStyle(
@@ -38,6 +42,8 @@ public data class ReaderStyle(
     val paragraphSpacing: Dp = 12.dp,
     val textColor: Color = Color.Unspecified,
     val backgroundColor: Color = Color.Unspecified,
+    val selectionBackgroundColor: Color = Color.Unspecified,
+    val selectionTextColor: Color = Color.Unspecified,
 ) {
     public companion object {
         /** Light reading theme. */

@@ -101,6 +101,17 @@ internal fun PrefetchSections(
     }
 }
 
+@Composable
+internal fun ClearSelectionOnScroll(state: ReaderState) {
+    LaunchedEffect(state) {
+        snapshotFlow { state.listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { scrolling: Boolean ->
+                if (scrolling) state.clearSelection()
+            }
+    }
+}
+
 private data class ScrollPosition(
     val sectionIndex: Int,
     val offset: Int,

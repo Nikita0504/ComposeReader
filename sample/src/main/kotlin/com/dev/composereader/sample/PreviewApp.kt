@@ -1,5 +1,6 @@
 package com.dev.composereader.sample
 
+import android.content.ClipData
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,15 +36,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dev.composereader.compose.host.ReaderHost
 import com.dev.composereader.compose.registry.ReaderRegistry
 import com.dev.composereader.compose.render.TextBookRenderer
+import com.dev.composereader.compose.render.TextHighlight
+import com.dev.composereader.compose.selection.SelectionAction
 import com.dev.composereader.compose.state.ReaderState
 import com.dev.composereader.compose.style.ReaderStyle
 import com.dev.composereader.core.model.Book
+import com.dev.composereader.core.model.TextAnchor
 import com.dev.composereader.core.model.TocEntry
 import com.dev.composereader.text.fb2.Fb2Opener
 import com.dev.composereader.text.txt.TxtOpener
@@ -54,6 +60,7 @@ import okio.Path.Companion.toOkioPath
 @Composable
 internal fun PreviewApp() {
     val context = LocalContext.current
+    val clipboard = LocalClipboard.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val registry = remember {
@@ -97,6 +104,13 @@ internal fun PreviewApp() {
     var showStyle by rememberSaveable { mutableStateOf(false) }
     var showToc by rememberSaveable { mutableStateOf(false) }
     var showJump by rememberSaveable { mutableStateOf(false) }
+    var highlights by remember { mutableStateOf(emptyList<TextHighlight>()) }
+    val selectionActions = remember {
+        listOf(
+            SelectionAction(id = COPY_ACTION_ID, label = "Copy"),
+            SelectionAction(id = HIGHLIGHT_ACTION_ID, label = "Highlight"),
+        )
+    }
 
     val pickLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
@@ -109,6 +123,7 @@ internal fun PreviewApp() {
 
     LaunchedEffect(format, selectedUriString) {
         book = null
+        highlights = emptyList()
         error = null
         loading = true
         try {
@@ -198,6 +213,19 @@ internal fun PreviewApp() {
                 }) {
                     Text("FB2 demo")
                 }
+                FilledTonalButton(
+                    onClick = {
+                        val locator = readerState.locator
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                "Bookmark position: section ${locator.sectionIndex + 1}, offset ${locator.offset}",
+                            )
+                        }
+                    },
+                    enabled = currentBook != null,
+                ) {
+                    Text("Bookmark position")
+                }
                 Text(
                     text = sourceLabel,
                     style = MaterialTheme.typography.labelMedium,
@@ -257,6 +285,32 @@ internal fun PreviewApp() {
                         registry = registry,
                         state = readerState,
                         style = style,
+                        highlights = highlights,
+                        selectionActions = selectionActions,
+                        onSelectionAction = { action: SelectionAction, anchor: TextAnchor ->
+                            when (action.id) {
+                                COPY_ACTION_ID -> {
+                                    val selectedText: String = anchor.selectedText
+                                    scope.launch {
+                                        clipboard.setClipEntry(
+                                            ClipEntry(
+                                                ClipData.newPlainText("ComposeReader selection", selectedText),
+                                            ),
+                                        )
+                                        snackbarHostState.showSnackbar("Copied: $selectedText")
+                                    }
+                                }
+                                HIGHLIGHT_ACTION_ID -> {
+                                    highlights = highlights + TextHighlight(
+                                        anchor = anchor,
+                                        backgroundColor = Color(0x66FFC107),
+                                    )
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Highlighted: ${anchor.selectedText}")
+                                    }
+                                }
+                            }
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                     else -> Text(
@@ -293,3 +347,6 @@ internal fun PreviewApp() {
         )
     }
 }
+
+private const val COPY_ACTION_ID: String = "copy"
+private const val HIGHLIGHT_ACTION_ID: String = "highlight"

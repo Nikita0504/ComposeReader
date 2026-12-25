@@ -27,7 +27,7 @@ public class ReaderNavigationTest {
     public val rule = createComposeRule()
 
     @Test
-    public fun `goToSection and next previous update list and locator`() {
+    public fun goToSectionAndNextPreviousUpdateListAndLocator() {
         val book = testBook()
         var action by mutableStateOf(0)
         lateinit var state: ReaderState

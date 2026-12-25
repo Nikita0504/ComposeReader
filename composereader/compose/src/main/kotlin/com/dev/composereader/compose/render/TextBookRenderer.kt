@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +58,7 @@ public class TextBookRenderer(
 
         TrackReadingPosition(book = book, state = state)
         PrefetchSections(book = book, bookId = bookId, state = state)
+        ClearSelectionOnScroll(state = state)
 
         val textColor: Color = style.textColor.takeIf { it != Color.Unspecified }
             ?: MaterialTheme.colorScheme.onBackground
@@ -70,6 +70,9 @@ public class TextBookRenderer(
             fontWeight = style.fontWeight ?: MaterialTheme.typography.bodyLarge.fontWeight,
             textAlign = style.textAlign,
         )
+        val selectionBackgroundColor: Color = style.selectionBackgroundColor.takeIf { it != Color.Unspecified }
+            ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+        val activeSelection: TextAnchor? = state.activeSelection
 
         val backgroundModifier: Modifier = if (style.backgroundColor != Color.Unspecified) {
             Modifier.background(style.backgroundColor)
@@ -77,65 +80,74 @@ public class TextBookRenderer(
             Modifier
         }
 
-        SelectionContainer(modifier = modifier.fillMaxSize().then(backgroundModifier)) {
-            LazyColumn(
-                state = state.listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    horizontal = style.horizontalPadding,
-                    vertical = style.verticalPadding,
-                ),
-                verticalArrangement = Arrangement.spacedBy(style.paragraphSpacing),
-            ) {
-                if (book.sectionCount == 0 && coverRef != null) {
-                    item(key = "cover:$coverRef", contentType = "cover") {
-                        BookImage(book = book, bookId = bookId, ref = coverRef, alt = "Cover")
+        LazyColumn(
+            state = state.listState,
+            modifier = modifier.fillMaxSize().then(backgroundModifier),
+            contentPadding = PaddingValues(
+                horizontal = style.horizontalPadding,
+                vertical = style.verticalPadding,
+            ),
+            verticalArrangement = Arrangement.spacedBy(style.paragraphSpacing),
+        ) {
+            if (book.sectionCount == 0 && coverRef != null) {
+                item(key = "cover:$coverRef", contentType = "cover") {
+                    BookImage(book = book, bookId = bookId, ref = coverRef, alt = "Cover")
+                }
+            }
+
+            items(
+                count = book.sectionCount,
+                key = { index: Int -> index },
+                contentType = { "section" },
+            ) { index: Int ->
+                val cached: List<TextBlock>? = state.cachedSection(bookId = bookId, sectionIndex = index)
+                val blocks: List<TextBlock>? by produceState<List<TextBlock>?>(
+                    initialValue = cached,
+                    book,
+                    bookId,
+                    index,
+                ) {
+                    if (value == null) {
+                        value = loadSection(book = book, bookId = bookId, index = index, state = state)
                     }
                 }
 
-                items(
-                    count = book.sectionCount,
-                    key = { index: Int -> index },
-                    contentType = { "section" },
-                ) { index: Int ->
-                    val cached: List<TextBlock>? = state.cachedSection(bookId = bookId, sectionIndex = index)
-                    val blocks: List<TextBlock>? by produceState<List<TextBlock>?>(
-                        initialValue = cached,
-                        book,
-                        bookId,
-                        index,
-                    ) {
-                        if (value == null) {
-                            value = loadSection(book = book, bookId = bookId, index = index, state = state)
-                        }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (index == 0 && coverRef != null) {
+                        BookImage(book = book, bookId = bookId, ref = coverRef, alt = "Cover")
                     }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (index == 0 && coverRef != null) {
-                            BookImage(book = book, bookId = bookId, ref = coverRef, alt = "Cover")
-                        }
-                        val sectionBlocks: List<TextBlock>? = blocks
-                        if (sectionBlocks == null) {
-                            SectionPlaceholder()
-                        } else {
-                            sectionBlocks.forEachIndexed { blockIndex: Int, block: TextBlock ->
-                                val isDuplicateCover: Boolean = coverRef != null && index == 0 && blockIndex == 0 &&
-                                    block is TextBlock.Image && block.ref == coverRef
-                                if (!isDuplicateCover) {
-                                    BlockContent(
-                                        book = book,
-                                        bookId = bookId,
-                                        block = block,
-                                        highlights = highlightsByBlock[
-                                            BlockKey(sectionIndex = index, blockIndex = blockIndex),
-                                        ].orEmpty(),
-                                        paragraphStyle = paragraphStyle,
-                                        headingColor = textColor,
-                                        headingFontFamily = style.fontFamily,
-                                        textAlign = style.textAlign,
-                                        onLinkClick = onLinkClick,
-                                    )
+                    val sectionBlocks: List<TextBlock>? = blocks
+                    if (sectionBlocks == null) {
+                        SectionPlaceholder()
+                    } else {
+                        sectionBlocks.forEachIndexed { blockIndex: Int, block: TextBlock ->
+                            val isDuplicateCover: Boolean = coverRef != null && index == 0 && blockIndex == 0 &&
+                                block is TextBlock.Image && block.ref == coverRef
+                            if (!isDuplicateCover) {
+                                val blockSelection: TextAnchor? = activeSelection?.takeIf { anchor: TextAnchor ->
+                                    anchor.sectionIndex == index && anchor.blockIndex == blockIndex
                                 }
+                                BlockContent(
+                                    book = book,
+                                    bookId = bookId,
+                                    sectionIndex = index,
+                                    blockIndex = blockIndex,
+                                    block = block,
+                                    highlights = highlightsByBlock[
+                                        BlockKey(sectionIndex = index, blockIndex = blockIndex),
+                                    ].orEmpty(),
+                                    activeSelection = blockSelection,
+                                    state = state,
+                                    selectionBackgroundColor = selectionBackgroundColor,
+                                    selectionTextColor = style.selectionTextColor,
+                                    selectionActions = selectionActions,
+                                    onSelectionAction = onSelectionAction,
+                                    paragraphStyle = paragraphStyle,
+                                    headingColor = textColor,
+                                    headingFontFamily = style.fontFamily,
+                                    textAlign = style.textAlign,
+                                    onLinkClick = onLinkClick,
+                                )
                             }
                         }
                     }
