@@ -20,9 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import com.dev.composereader.compose.selection.SelectionAction
 import com.dev.composereader.compose.state.ReaderState
 import com.dev.composereader.compose.style.ReaderStyle
 import com.dev.composereader.core.model.Book
+import com.dev.composereader.core.model.TextAnchor
 import com.dev.composereader.core.model.TextBlock
 import com.dev.composereader.core.model.TextBook
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +48,8 @@ public class TextBookRenderer(
         style: ReaderStyle,
         modifier: Modifier,
         highlights: List<TextHighlight>,
+        selectionActions: List<SelectionAction>,
+        onSelectionAction: ((SelectionAction, TextAnchor) -> Unit)?,
     ) {
         val coverRef: String? = book.metadata.coverImageRef
         val bookId: Int = remember(book) { System.identityHashCode(book) }

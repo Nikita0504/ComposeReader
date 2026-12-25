@@ -6,17 +6,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.dev.composereader.compose.registry.ReaderRegistry
 import com.dev.composereader.compose.render.BookRenderer
 import com.dev.composereader.compose.render.TextHighlight
+import com.dev.composereader.compose.selection.SelectionAction
 import com.dev.composereader.compose.state.ReaderState
 import com.dev.composereader.compose.style.ReaderStyle
 import com.dev.composereader.core.model.Book
 import com.dev.composereader.core.model.Locator
+import com.dev.composereader.core.model.TextAnchor
 
 /**
  * Creates and remembers a [ReaderState] across recompositions and configuration changes.
@@ -34,6 +39,10 @@ public fun rememberReaderState(
  * Hosts a renderer selected from [registry] for [book].
  *
  * @param highlights Application-owned highlights to paint over text ranges.
+ * @param selectionActions Application-defined actions for the text selection menu.
+ * @param onSelectionChange Called with the current [ReaderState.activeSelection]
+ * when composition starts and whenever it changes, including reset to `null`.
+ * @param onSelectionAction Called when the user triggers one of [selectionActions].
  */
 @Composable
 public fun ReaderHost(
@@ -43,12 +52,22 @@ public fun ReaderHost(
     state: ReaderState = rememberReaderState(),
     style: ReaderStyle = ReaderStyle(),
     highlights: List<TextHighlight> = emptyList(),
+    selectionActions: List<SelectionAction> = emptyList(),
+    onSelectionChange: ((TextAnchor?) -> Unit)? = null,
+    onSelectionAction: ((SelectionAction, TextAnchor) -> Unit)? = null,
 ) {
     val renderer: BookRenderer<Book>? = remember(book, registry) { registry.findRenderer(book) }
 
     DisposableEffect(book, state) {
         state.bindBook(book.sectionCount)
         onDispose { state.unbindBook() }
+    }
+
+    val latestOnSelectionChange = rememberUpdatedState(onSelectionChange)
+    LaunchedEffect(state) {
+        snapshotFlow { state.activeSelection }.collect { selection: TextAnchor? ->
+            latestOnSelectionChange.value?.invoke(selection)
+        }
     }
 
     if (renderer == null) {
@@ -68,5 +87,7 @@ public fun ReaderHost(
         style = style,
         modifier = modifier,
         highlights = highlights,
+        selectionActions = selectionActions,
+        onSelectionAction = onSelectionAction,
     )
 }

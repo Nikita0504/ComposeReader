@@ -8,6 +8,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import com.dev.composereader.core.model.Locator
+import com.dev.composereader.core.model.TextAnchor
 import com.dev.composereader.core.model.TextBlock
 
 /**
@@ -33,6 +34,18 @@ public class ReaderState(
     public var locator: Locator by mutableStateOf(initialLocator)
         private set
 
+    /**
+     * Current active text selection in model coordinates, or `null` when nothing
+     * is selected.
+     *
+     * This is transient UI state: it is updated by the text renderer while the
+     * user selects text and is cleared by [clearSelection], navigation, or a new
+     * book binding. It is not persisted by [Saver]; persistent annotations belong
+     * to the application and are passed back as highlights.
+     */
+    public var activeSelection: TextAnchor? by mutableStateOf(null)
+        private set
+
     /** Number of sections in the attached book, or `0` when no book is attached. */
     public val sectionCount: Int
         get() = boundSectionCount
@@ -51,6 +64,17 @@ public class ReaderState(
      */
     public fun updateLocator(locator: Locator) {
         this.locator = locator
+    }
+
+    /**
+     * Clears the current [activeSelection].
+     */
+    public fun clearSelection() {
+        activeSelection = null
+    }
+
+    internal fun updateSelection(selection: TextAnchor?) {
+        activeSelection = selection
     }
 
     /**
@@ -115,10 +139,12 @@ public class ReaderState(
 
     internal fun bindBook(sectionCount: Int) {
         boundSectionCount = sectionCount.coerceAtLeast(0)
+        clearSelection()
     }
 
     internal fun unbindBook() {
         boundSectionCount = 0
+        clearSelection()
     }
 
     private fun requireBook() {
@@ -126,6 +152,7 @@ public class ReaderState(
     }
 
     private suspend fun scrollTo(sectionIndex: Int, offset: Int) {
+        clearSelection()
         listState.scrollToItem(index = sectionIndex, scrollOffset = offset)
         val progress: Float? = if (boundSectionCount > 0) {
             (sectionIndex + 1).toFloat() / boundSectionCount.toFloat()
