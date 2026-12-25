@@ -75,6 +75,81 @@ public class TxtOpenerTest {
     }
 
     @Test
+    public fun `reads utf16 le and be with and without bom`() {
+        runBlocking {
+            val text: String = "Привет\nМир\r\n\r\nВторой"
+            val cases: List<Pair<TxtEncoding, ByteArray>> = listOf(
+                TxtEncoding.UTF_16_LE to byteArrayOf(0xFF.toByte(), 0xFE.toByte()),
+                TxtEncoding.UTF_16_BE to byteArrayOf(0xFE.toByte(), 0xFF.toByte()),
+            )
+            for ((encoding, bom) in cases) {
+                val body: ByteArray = when (encoding) {
+                    TxtEncoding.UTF_16_LE -> text.toByteArray(Charsets.UTF_16LE)
+                    TxtEncoding.UTF_16_BE -> text.toByteArray(Charsets.UTF_16BE)
+                    else -> error("Not UTF-16: $encoding")
+                }
+                for (withBom in listOf(true, false)) {
+                    val bytes: ByteArray = if (withBom) bom + body else body
+                    val book: Book = TxtOpener(encoding = encoding, sectionSizeBytes = 16)
+                        .open(BookSource.BytesSource(name = "utf16.txt", bytes = bytes))
+
+                    assertTrue(book.toc.isEmpty())
+                    assertTrue(book.sectionCount > 1)
+                    val paragraphs: MutableList<String> = mutableListOf()
+                    for (index in 0 until book.sectionCount) {
+                        val blocks: List<TextBlock> = book.loadSection(index)
+                        assertTrue(blocks.all { it is TextBlock.Paragraph })
+                        for (block in blocks) {
+                            val value: String = (block as TextBlock.Paragraph).text
+                            assertFalse("BOM leaked into text", value.contains('\uFEFF'))
+                            paragraphs.add(value)
+                        }
+                    }
+                    assertEquals(listOf("Привет", "Мир", "Второй"), paragraphs)
+                    book.close()
+                }
+            }
+        }
+    }
+
+    @Test
+    public fun `reads utf16 larger than 8kb buffer with bom and multiple sections`() {
+        runBlocking {
+            val expected: List<String> = (0 until 80).map { index: Int ->
+                "Абзац $index: \u040A\u0A00 \uD83D\uDE00 " + "x".repeat(80)
+            }
+            val body: String = expected.joinToString(separator = "\r\n\r\n")
+            val cases: List<Pair<TxtEncoding, ByteArray>> = listOf(
+                TxtEncoding.UTF_16_LE to byteArrayOf(0xFF.toByte(), 0xFE.toByte()) +
+                    body.toByteArray(Charsets.UTF_16LE),
+                TxtEncoding.UTF_16_BE to byteArrayOf(0xFE.toByte(), 0xFF.toByte()) +
+                    body.toByteArray(Charsets.UTF_16BE),
+            )
+            for ((encoding, bytes) in cases) {
+                assertTrue(bytes.size > 8 * 1024)
+                val book: Book = TxtOpener(encoding = encoding, sectionSizeBytes = 1024)
+                    .open(BookSource.BytesSource(name = "large-utf16.txt", bytes = bytes))
+
+                assertTrue(book.sectionCount > 4)
+                assertTrue(book.toc.isEmpty())
+                val paragraphs: MutableList<String> = mutableListOf()
+                for (index in 0 until book.sectionCount) {
+                    val blocks: List<TextBlock> = book.loadSection(index)
+                    assertTrue(blocks.all { it is TextBlock.Paragraph })
+                    for (block in blocks) {
+                        val value: String = (block as TextBlock.Paragraph).text
+                        assertFalse("BOM leaked into text", value.contains('\uFEFF'))
+                        assertFalse("Invalid code unit", value.contains('\uFFFD'))
+                        paragraphs.add(value)
+                    }
+                }
+                assertEquals(expected, paragraphs)
+                book.close()
+            }
+        }
+    }
+
+    @Test
     public fun `long single line stays one paragraph`() {
         runBlocking {
             val line: String = "a".repeat(40_000)

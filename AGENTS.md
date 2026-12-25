@@ -31,7 +31,7 @@ Architecture rules
 
     A parser never returns the whole book as one String. Book exposes sectionCount and suspend loadSection(index); build a cheap index on open, read content on demand.
 
-    TXT: index by byte offsets, split only on newline bytes, read via a platform-independent seekable source (not java.io.RandomAccessFile). UTF-16 is unsupported.
+    TXT: index by byte offsets, split only on newline code units according to the encoding (UTF-8, Windows-1251, UTF-16LE/BE), read via a platform-independent seekable source (not java.io.RandomAccessFile).
 
     TextBlock uses plain String + TextSpan ranges. Never use AnnotatedString or any Compose type in core-model or format modules; the renderer converts spans.
 

@@ -1,6 +1,9 @@
 package com.dev.composereader.text.txt
 
 import com.dev.composereader.core.model.BookSource
+import okio.Buffer
+import okio.Source
+import okio.Timeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -183,6 +186,186 @@ public class TxtSectionIndexerTest {
             )
         }
     }
+
+    @Test
+    public fun `utf16 indexes newline boundaries with even offsets and full coverage`() {
+        val text: String = "Первая строка\nВторая строка\r\n\r\nТретья"
+        for (encoding in UTF16_ENCODINGS) {
+            val bytes: ByteArray = encode(text, encoding)
+            val sections: List<TxtSection> = TxtSectionIndexer.build(
+                source = MemoryTxtSource(bytes),
+                targetSize = 16,
+                encoding = encoding,
+            )
+
+            assertTrue(sections.size > 1)
+            assertTrue(sections.all { it.offset % 2L == 0L })
+            assertCoverage(bytes, sections)
+            val decoded: List<String> = sections.map { section ->
+                decodeTxt(sectionBytes(bytes, section), encoding)
+            }
+            assertTrue(decoded.none { it.contains('\uFFFD') })
+            assertEquals(text, decoded.joinToString(separator = ""))
+        }
+    }
+
+    @Test
+    public fun `utf16 does not split on 0x0a bytes inside code units`() {
+        val text: String = "\u040A".repeat(500) + "\u0A00".repeat(500)
+        for (encoding in UTF16_ENCODINGS) {
+            val bytes: ByteArray = encode(text, encoding)
+            val sections: List<TxtSection> = TxtSectionIndexer.build(
+                source = MemoryTxtSource(bytes),
+                targetSize = 8,
+                encoding = encoding,
+            )
+
+            assertEquals(1, sections.size)
+            assertCoverage(bytes, sections)
+            assertEquals(text, decodeTxt(sectionBytes(bytes, sections.single()), encoding))
+        }
+    }
+
+    @Test
+    public fun `utf16 detects crlf paragraph boundary in both endiannesses`() {
+        val text: String = "aaa\r\n\r\nbbb"
+        for (encoding in UTF16_ENCODINGS) {
+            val bytes: ByteArray = encode(text, encoding)
+            val sections: List<TxtSection> = TxtSectionIndexer.build(
+                source = MemoryTxtSource(bytes),
+                targetSize = 4,
+                encoding = encoding,
+            )
+
+            assertEquals(2, sections.size)
+            assertCoverage(bytes, sections)
+            assertEquals("aaa\r\n\r\n", decodeTxt(sectionBytes(bytes, sections[0]), encoding))
+            assertEquals("bbb", decodeTxt(sectionBytes(bytes, sections[1]), encoding))
+        }
+    }
+
+    @Test
+    public fun `utf16 code unit is not broken at 8kb buffer boundary`() {
+        val first: String = "a".repeat(4095)
+        val second: String = "b".repeat(10)
+        val text: String = first + "\n" + second
+        for (encoding in UTF16_ENCODINGS) {
+            val bytes: ByteArray = encode(text, encoding)
+            val source = ChunkedTxtSource(bytes, maxChunk = 8191)
+            val sections: List<TxtSection> = TxtSectionIndexer.build(
+                source = source,
+                targetSize = 100,
+                encoding = encoding,
+            )
+
+            assertEquals(2, sections.size)
+            assertCoverage(bytes, sections)
+            assertEquals(first + "\n", decodeTxt(sectionBytes(bytes, sections[0]), encoding))
+            assertEquals(second, decodeTxt(sectionBytes(bytes, sections[1]), encoding))
+        }
+    }
+
+    @Test
+    public fun `utf16 keeps surrogate pairs intact at section boundaries and eof`() {
+        val text: String = "до \uD83D\uDE00\nпосле \uD83D\uDE00"
+        for (encoding in UTF16_ENCODINGS) {
+            val bytes: ByteArray = encode(text, encoding)
+            val sections: List<TxtSection> = TxtSectionIndexer.build(
+                source = MemoryTxtSource(bytes),
+                targetSize = 4,
+                encoding = encoding,
+            )
+
+            assertCoverage(bytes, sections)
+            val decoded: List<String> = sections.map { section ->
+                decodeTxt(sectionBytes(bytes, section), encoding)
+            }
+            assertTrue(decoded.none { it.contains('\uFFFD') })
+            assertEquals(text, decoded.joinToString(separator = ""))
+        }
+    }
+
+    @Test
+    public fun `utf16 odd trailing byte stays in the last section`() {
+        for (encoding in UTF16_ENCODINGS) {
+            val bytes: ByteArray = encode("A\n", encoding) + byteArrayOf(0x42)
+            val sections: List<TxtSection> = TxtSectionIndexer.build(
+                source = MemoryTxtSource(bytes),
+                targetSize = 2,
+                encoding = encoding,
+            )
+
+            assertCoverage(bytes, sections)
+            assertEquals(2, sections.size)
+            assertTrue(sections[1].offset % 2L == 0L)
+            assertEquals("A\n", decodeTxt(sectionBytes(bytes, sections[0]), encoding))
+            assertEquals("\uFFFD", decodeTxt(sectionBytes(bytes, sections[1]), encoding))
+        }
+    }
+
+    @Test
+    public fun `utf16 checks cancellation while indexing`() {
+        val bytes: ByteArray = "a".repeat(20_000).toByteArray(Charsets.UTF_16LE)
+        var checks: Int = 0
+
+        TxtSectionIndexer.build(
+            source = MemoryTxtSource(bytes),
+            targetSize = 64,
+            encoding = TxtEncoding.UTF_16_LE,
+            checkCancelled = { checks++ },
+        )
+
+        assertTrue(checks > 1)
+    }
+
+    @Test(expected = CancelledIndexException::class)
+    public fun `utf16 propagates cancellation from checkCancelled`() {
+        val bytes: ByteArray = "a".repeat(20_000).toByteArray(Charsets.UTF_16BE)
+
+        TxtSectionIndexer.build(
+            source = MemoryTxtSource(bytes),
+            targetSize = 64,
+            encoding = TxtEncoding.UTF_16_BE,
+            checkCancelled = { throw CancelledIndexException() },
+        )
+    }
+
+    private class ChunkedTxtSource(
+        private val bytes: ByteArray,
+        private val maxChunk: Int,
+    ) : TxtSource {
+        override fun open(offset: Long): Source = object : Source {
+            private var position: Int = offset.toInt()
+            private var closed: Boolean = false
+
+            override fun read(sink: Buffer, byteCount: Long): Long {
+                check(!closed)
+                if (position >= bytes.size) return -1L
+                val count: Int = minOf(byteCount, maxChunk.toLong(), (bytes.size - position).toLong()).toInt()
+                sink.write(bytes, position, count)
+                position += count
+                return count.toLong()
+            }
+
+            override fun timeout(): Timeout = Timeout.NONE
+
+            override fun close() {
+                closed = true
+            }
+        }
+    }
+
+    private val UTF16_ENCODINGS: List<TxtEncoding> =
+        listOf(TxtEncoding.UTF_16_LE, TxtEncoding.UTF_16_BE)
+
+    private fun encode(text: String, encoding: TxtEncoding): ByteArray = when (encoding) {
+        TxtEncoding.UTF_16_LE -> text.toByteArray(Charsets.UTF_16LE)
+        TxtEncoding.UTF_16_BE -> text.toByteArray(Charsets.UTF_16BE)
+        else -> error("Not UTF-16: $encoding")
+    }
+
+    private fun sectionBytes(bytes: ByteArray, section: TxtSection): ByteArray =
+        bytes.copyOfRange(section.offset.toInt(), section.offset.toInt() + section.length)
 
     private class CancelledIndexException : RuntimeException("Indexing cancelled")
 

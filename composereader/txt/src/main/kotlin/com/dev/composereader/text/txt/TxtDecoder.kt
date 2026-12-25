@@ -1,8 +1,16 @@
 package com.dev.composereader.text.txt
 
+/**
+ * Decodes [bytes] using [encoding].
+ *
+ * UTF-16 decoding combines valid surrogate pairs, replaces unpaired surrogates with
+ * `U+FFFD`, and replaces an odd trailing byte with `U+FFFD`.
+ */
 internal fun decodeTxt(bytes: ByteArray, encoding: TxtEncoding): String = when (encoding) {
     TxtEncoding.UTF_8 -> bytes.decodeToString(throwOnInvalidSequence = false)
     TxtEncoding.Windows1251 -> decodeWindows1251(bytes)
+    TxtEncoding.UTF_16_LE -> decodeUtf16(bytes, littleEndian = true)
+    TxtEncoding.UTF_16_BE -> decodeUtf16(bytes, littleEndian = false)
 }
 
 private fun decodeWindows1251(bytes: ByteArray): String {
@@ -19,6 +27,43 @@ private fun windows1251Char(byte: Int): Char = when {
     byte < 0xC0 -> WINDOWS_1251_HIGH[byte - 0x80]
     byte < 0xE0 -> (0x0410 + (byte - 0xC0)).toChar()
     else -> (0x0430 + (byte - 0xE0)).toChar()
+}
+
+private fun decodeUtf16(bytes: ByteArray, littleEndian: Boolean): String {
+    val result = StringBuilder(bytes.size / 2)
+    var index = 0
+    while (index + 1 < bytes.size) {
+        val unit: Int = utf16CodeUnit(bytes[index], bytes[index + 1], littleEndian)
+        if (unit in 0xD800..0xDBFF) {
+            if (index + 3 < bytes.size) {
+                val low: Int = utf16CodeUnit(bytes[index + 2], bytes[index + 3], littleEndian)
+                if (low in 0xDC00..0xDFFF) {
+                    result.append(unit.toChar())
+                    result.append(low.toChar())
+                    index += 4
+                    continue
+                }
+            }
+            result.append('\uFFFD')
+            index += 2
+            continue
+        }
+        if (unit in 0xDC00..0xDFFF) {
+            result.append('\uFFFD')
+            index += 2
+            continue
+        }
+        result.append(unit.toChar())
+        index += 2
+    }
+    if (index < bytes.size) result.append('\uFFFD')
+    return result.toString()
+}
+
+private fun utf16CodeUnit(first: Byte, second: Byte, littleEndian: Boolean): Int {
+    val a: Int = first.toInt() and 0xFF
+    val b: Int = second.toInt() and 0xFF
+    return if (littleEndian) (b shl 8) or a else (a shl 8) or b
 }
 
 private const val WINDOWS_1251_HIGH: String =

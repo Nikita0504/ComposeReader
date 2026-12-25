@@ -15,8 +15,9 @@ import okio.buffer
  * Opens plain text files as section-indexed [TextBook] instances.
  *
  * The opener builds a cheap byte-offset index once and reads section content on demand.
- * Section boundaries are placed on newline bytes, so UTF-8 and single-byte encodings such
- * as Windows-1251 are safe. UTF-16 is not supported.
+ * Section boundaries are placed on newline code units according to [encoding]; UTF-8,
+ * Windows-1251, UTF-16LE and UTF-16BE are supported. The encoding is chosen explicitly by
+ * the caller; the opener does not detect byte-order marks or guess UTF-16 endianness.
  */
 public class TxtOpener(
     private val encoding: TxtEncoding = TxtEncoding.UTF_8,
@@ -32,6 +33,7 @@ public class TxtOpener(
         val sections: List<TxtSection> = TxtSectionIndexer.build(
             source = txtSource,
             targetSize = sectionSizeBytes,
+            encoding = encoding,
             checkCancelled = { ensureActive() },
         )
         val title: String? = source.name
