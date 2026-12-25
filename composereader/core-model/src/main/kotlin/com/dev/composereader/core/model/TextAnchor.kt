@@ -20,7 +20,8 @@ package com.dev.composereader.core.model
  * [contextBefore] and [contextAfter] are optional short hints from the same
  * block as the selection (never from adjacent blocks or sections). They are
  * `null` when no context is available. Callers creating a fresh anchor should
- * limit the context length (for example, to 32 characters).
+ * limit the context length to [MAX_CONTEXT_LENGTH]. [TextAnchorResolver] uses
+ * the quote and context to re-locate an anchor after parsing changes.
  *
  * Validation:
  * - [sectionIndex] and [blockIndex] must be non-negative;
@@ -53,5 +54,10 @@ public data class TextAnchor(
         require(start >= 0) { "start must be non-negative: $start" }
         require(end > start) { "end must be greater than start: start=$start, end=$end" }
         require(selectedText.isNotEmpty()) { "selectedText must not be empty" }
+    }
+
+    public companion object {
+        /** Recommended maximum length of [contextBefore] and [contextAfter]. */
+        public const val MAX_CONTEXT_LENGTH: Int = 32
     }
 }

@@ -2,7 +2,7 @@ package com.dev.composereader.compose.selection
 
 import com.dev.composereader.core.model.TextAnchor
 
-internal const val ANCHOR_CONTEXT_LIMIT: Int = 32
+internal const val ANCHOR_CONTEXT_LIMIT: Int = TextAnchor.MAX_CONTEXT_LENGTH
 
 /**
  * Builds a [TextAnchor] for [start, end) inside [blockText].
