@@ -1,10 +1,8 @@
 plugins {
-    kotlin("jvm")
+    alias(libs.plugins.composereader.jvm.library)
 }
 
-kotlin {
-    explicitApi()
-}
+description = "TXT book opener for ComposeReader."
 
 dependencies {
     api(project(":composereader:core-model"))

@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -21,7 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.dev.composereader.compose.selection.SelectionAction
 import com.dev.composereader.compose.state.ReaderState
@@ -68,22 +69,10 @@ public class TextBookRenderer(
             )
         }
 
-        TrackReadingPosition(book = book, state = state)
+        TrackReadingPosition(book, state, selectionController, style, LocalDensity.current)
         PrefetchSections(book = book, bookId = bookId, state = state)
 
-        val textColor: Color = style.textColor.takeIf { it != Color.Unspecified }
-            ?: MaterialTheme.colorScheme.onBackground
-        val paragraphStyle: TextStyle = MaterialTheme.typography.bodyLarge.copy(
-            fontSize = style.fontSize,
-            lineHeight = style.lineHeight,
-            color = textColor,
-            fontFamily = style.fontFamily ?: MaterialTheme.typography.bodyLarge.fontFamily,
-            fontWeight = style.fontWeight ?: MaterialTheme.typography.bodyLarge.fontWeight,
-            textAlign = style.textAlign,
-        )
-        val selectionBackgroundColor: Color = style.selectionBackgroundColor.takeIf { it != Color.Unspecified }
-            ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-        val selectionHandleColor: Color = selectionBackgroundColor.copy(alpha = 1f)
+        val styles = style.resolveTextStyles()
         val activeSelection: TextSelection? = state.activeSelection
         val selectionAnchorsByBlock: Map<BlockKey, TextAnchor> = remember(activeSelection) {
             activeSelection?.anchors
@@ -140,7 +129,7 @@ public class TextBookRenderer(
 
                 items(
                     count = book.sectionCount,
-                    key = { index: Int -> index },
+                    key = { index: Int -> "$bookId:$index" },
                     contentType = { "section" },
                 ) { index: Int ->
                     val cached: List<TextBlock>? = state.cachedSection(bookId = bookId, sectionIndex = index)
@@ -150,12 +139,20 @@ public class TextBookRenderer(
                         bookId,
                         index,
                     ) {
-                        if (value == null) {
-                            value = loadSection(book = book, bookId = bookId, index = index, state = state)
-                        }
+                        value = cached ?: loadSection(book, bookId, index, state)
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DisposableEffect(selectionController, index) {
+                        onDispose { selectionController.sections.remove(index) }
+                    }
+                    Column(
+                        modifier = Modifier.onGloballyPositioned { coordinates ->
+                            blocks?.let { loaded ->
+                                selectionController.sections[index] = SectionLayout(index, loaded, coordinates)
+                            }
+                        },
+                        verticalArrangement = Arrangement.spacedBy(style.paragraphSpacing),
+                    ) {
                         if (index == 0 && coverRef != null) {
                             BookImage(book = book, bookId = bookId, ref = coverRef, alt = "Cover")
                         }
@@ -181,14 +178,10 @@ public class TextBookRenderer(
                                             !isSelecting,
                                         selectionController = selectionController,
                                         state = state,
-                                        selectionBackgroundColor = selectionBackgroundColor,
                                         selectionTextColor = style.selectionTextColor,
                                         selectionActions = selectionActions,
                                         onSelectionAction = onSelectionAction,
-                                        paragraphStyle = paragraphStyle,
-                                        headingColor = textColor,
-                                        headingFontFamily = style.fontFamily,
-                                        textAlign = style.textAlign,
+                                        styles = styles,
                                         onLinkClick = onLinkClick,
                                     )
                                 }
@@ -201,7 +194,7 @@ public class TextBookRenderer(
             SelectionHandlesOverlay(
                 selection = activeSelection,
                 controller = selectionController,
-                handleColor = selectionHandleColor,
+                handleColor = styles.selection.copy(alpha = 1f),
                 listState = state.listState,
             )
         }

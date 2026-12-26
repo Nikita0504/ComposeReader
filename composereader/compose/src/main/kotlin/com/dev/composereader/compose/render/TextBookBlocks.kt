@@ -1,12 +1,7 @@
 package com.dev.composereader.compose.render
 
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import com.dev.composereader.compose.selection.SelectionAction
 import com.dev.composereader.compose.state.ReaderState
 import com.dev.composereader.core.model.TextAnchor
@@ -26,21 +21,17 @@ internal fun BlockContent(
     showSelectionMenu: Boolean,
     selectionController: TextSelectionController,
     state: ReaderState,
-    selectionBackgroundColor: Color,
     selectionTextColor: Color,
     selectionActions: List<SelectionAction>,
     onSelectionAction: ((SelectionAction, TextSelection) -> Unit)?,
-    paragraphStyle: TextStyle,
-    headingColor: Color,
-    headingFontFamily: FontFamily?,
-    textAlign: TextAlign,
+    styles: ReaderTextStyles,
     onLinkClick: ((String) -> Unit)?,
 ) {
     when (block) {
         is TextBlock.Paragraph -> SelectableBlockText(
             text = block.text,
             spans = block.spans,
-            style = paragraphStyle,
+            style = styles.paragraph,
             highlights = highlights,
             selection = activeSelection,
             showSelectionMenu = showSelectionMenu,
@@ -48,29 +39,19 @@ internal fun BlockContent(
             blockIndex = blockIndex,
             state = state,
             controller = selectionController,
-            selectionBackgroundColor = selectionBackgroundColor,
+            selectionBackgroundColor = styles.selection,
             selectionTextColor = selectionTextColor,
             selectionActions = selectionActions,
+            menuStyle = styles.menu,
             onSelectionAction = onSelectionAction,
             onLinkClick = onLinkClick,
         )
 
         is TextBlock.Heading -> {
-            val baseStyle: TextStyle = when (block.level) {
-                1 -> MaterialTheme.typography.headlineMedium
-                2 -> MaterialTheme.typography.headlineSmall
-                3 -> MaterialTheme.typography.titleLarge
-                else -> MaterialTheme.typography.titleMedium
-            }
             SelectableBlockText(
                 text = block.text,
                 spans = emptyList(),
-                style = baseStyle.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    color = headingColor,
-                    fontFamily = headingFontFamily ?: baseStyle.fontFamily,
-                    textAlign = textAlign,
-                ),
+                style = styles.headings[(block.level - 1).coerceIn(styles.headings.indices)],
                 highlights = highlights,
                 selection = activeSelection,
                 showSelectionMenu = showSelectionMenu,
@@ -78,9 +59,10 @@ internal fun BlockContent(
                 blockIndex = blockIndex,
                 state = state,
                 controller = selectionController,
-                selectionBackgroundColor = selectionBackgroundColor,
+                selectionBackgroundColor = styles.selection,
                 selectionTextColor = selectionTextColor,
                 selectionActions = selectionActions,
+                menuStyle = styles.menu,
                 onSelectionAction = onSelectionAction,
                 onLinkClick = null,
             )

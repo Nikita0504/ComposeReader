@@ -1,10 +1,8 @@
 plugins {
-    kotlin("jvm")
+    alias(libs.plugins.composereader.jvm.library)
 }
 
-kotlin {
-    explicitApi()
-}
+description = "Core models and contracts for ComposeReader."
 
 dependencies {
     api(libs.okio)

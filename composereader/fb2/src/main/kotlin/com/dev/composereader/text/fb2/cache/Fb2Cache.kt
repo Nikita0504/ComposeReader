@@ -49,7 +49,14 @@ internal class Fb2Cache private constructor(
                 null
             } else {
                 val index: Fb2Index = readIndex(indexFile, key)
-                Fb2Cache(index, FileSystem.SYSTEM.openReadOnly(dir.resolve("sections.bin")))
+                val data = dir.resolve("sections.bin")
+                var expected = 0L
+                for (entry in index.entries) {
+                    require(entry.offset == expected && entry.length >= 0)
+                    expected += entry.length
+                }
+                require(FileSystem.SYSTEM.metadata(data).size == expected)
+                Fb2Cache(index, FileSystem.SYSTEM.openReadOnly(data))
             }
         } catch (error: IOException) {
             null

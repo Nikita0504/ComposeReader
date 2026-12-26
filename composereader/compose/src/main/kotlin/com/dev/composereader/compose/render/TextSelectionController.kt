@@ -1,5 +1,6 @@
 package com.dev.composereader.compose.render
 
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -40,7 +41,10 @@ internal data class SelectionHandles(
 internal class TextSelectionController(
     private val sectionBlocksProvider: (Int) -> List<TextBlock>?,
 ) {
-    private val blocks: MutableMap<BlockKey, RenderedTextBlock> = mutableMapOf()
+    private val blocks = mutableStateMapOf<BlockKey, RenderedTextBlock>()
+    val sections = mutableStateMapOf<Int, SectionLayout>()
+
+    fun layout(index: Int): ReadingLayout? = sections[index]?.resolve(blocks)
     private var viewportCoordinates: LayoutCoordinates? = null
 
     fun updateBlock(block: RenderedTextBlock) {

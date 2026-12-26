@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import com.dev.composereader.compose.selection.SelectionAction
 import com.dev.composereader.compose.selection.SelectionMenu
+import com.dev.composereader.compose.selection.SelectionMenuStyle
 import com.dev.composereader.compose.state.ReaderState
 import com.dev.composereader.core.model.TextAnchor
 import com.dev.composereader.core.model.TextSelection
@@ -41,6 +42,7 @@ internal fun SelectableBlockText(
     selectionBackgroundColor: Color,
     selectionTextColor: Color,
     selectionActions: List<SelectionAction>,
+    menuStyle: SelectionMenuStyle,
     onSelectionAction: ((SelectionAction, TextSelection) -> Unit)?,
     onLinkClick: ((String) -> Unit)?,
 ) {
@@ -119,6 +121,7 @@ internal fun SelectableBlockText(
                     selectionBounds = bounds,
                     actions = selectionActions,
                     gapPx = gapPx,
+                    menuStyle = menuStyle,
                     onAction = { action: SelectionAction ->
                         val fullSelection: TextSelection? = state.activeSelection
                         if (fullSelection != null) {

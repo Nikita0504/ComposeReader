@@ -1,4 +1,5 @@
 import com.android.build.api.dsl.LibraryExtension
+import com.dev.composereader.configureAndroidMavenPublishing
 import com.dev.composereader.configureKotlinAndroid
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -19,6 +20,8 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
             extensions.configure<KotlinAndroidProjectExtension> {
                 explicitApi()
             }
+
+            configureAndroidMavenPublishing()
         }
     }
 }

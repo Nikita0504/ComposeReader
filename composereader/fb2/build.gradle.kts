@@ -1,10 +1,8 @@
 ﻿plugins {
-    kotlin("jvm")
+    alias(libs.plugins.composereader.jvm.library)
 }
 
-kotlin {
-    explicitApi()
-}
+description = "FB2 book opener for ComposeReader."
 
 dependencies {
     api(project(":composereader:core-model"))
@@ -14,4 +12,3 @@ dependencies {
 
     testImplementation(libs.junit)
 }
-

@@ -16,8 +16,7 @@ import com.dev.composereader.core.model.TextSelection
  *
  * The state owns the current [locator] and the underlying [listState]. Persist
  * [locator] per book (for example with [Saver] keyed by a stable book identifier);
- * the [offset][Locator.offset] is renderer-defined and may be best-effort across
- * style or layout changes.
+ * [Locator.offset] is a character offset independent of text layout.
  */
 @Stable
 public class ReaderState(
@@ -27,7 +26,6 @@ public class ReaderState(
     /** Scroll state used by the section list. */
     public val listState: LazyListState = initialListState ?: LazyListState(
         firstVisibleItemIndex = initialLocator.sectionIndex,
-        firstVisibleItemScrollOffset = initialLocator.offset,
     )
 
     /** Current reading position. */
@@ -41,9 +39,11 @@ public class ReaderState(
      * The selection can span multiple blocks in a section (and adjacent loaded
      * sections), with one [TextAnchor] segment per block. This is transient UI
      * state: it is updated by the text renderer while the user selects text and
-     * is cleared by [clearSelection], navigation, scrolling, or a new book
-     * binding. It is not persisted by [Saver]; persistent annotations belong to
-     * the application and are passed back as highlights.
+     * is cleared by [clearSelection], tapping the selected text, navigation, or
+     * a new book binding. User scrolling keeps the selection so handles and the
+     * action menu follow the selected text. It is not persisted by [Saver];
+     * persistent annotations belong to the application and are passed back as
+     * highlights.
      */
     public var activeSelection: TextSelection? by mutableStateOf(null)
         private set
@@ -56,7 +56,8 @@ public class ReaderState(
     public val currentSectionIndex: Int
         get() = locator.sectionIndex
 
-    private var boundSectionCount: Int = 0
+    private var boundSectionCount: Int by mutableStateOf(0)
+    internal var pendingPosition: Locator? by mutableStateOf(null)
 
     internal val sectionCache: LinkedHashMap<SectionKey, List<TextBlock>> =
         LinkedHashMap<SectionKey, List<TextBlock>>(MAX_CACHED_SECTIONS, 0.75f, true)
@@ -96,11 +97,7 @@ public class ReaderState(
     }
 
     /**
-     * Jumps to [locator.sectionIndex] with the renderer-defined in-section offset.
-     *
-     * The [sectionIndex][Locator.sectionIndex] is the reliable navigation anchor.
-     * The [offset][Locator.offset] is applied as-is and is best-effort when restored
-     * across font, layout, or screen-size changes.
+     * Jumps to the line containing the requested character once its section is laid out.
      *
      * Requires [ReaderHost] to be attached to a book.
      *
@@ -145,6 +142,8 @@ public class ReaderState(
     }
 
     internal fun unbindBook() {
+        pendingPosition = null
+        clearSectionCache()
         boundSectionCount = 0
         clearSelection()
     }
@@ -155,19 +154,10 @@ public class ReaderState(
 
     private suspend fun scrollTo(sectionIndex: Int, offset: Int) {
         clearSelection()
-        listState.scrollToItem(index = sectionIndex, scrollOffset = offset)
-        val progress: Float? = if (boundSectionCount > 0) {
-            (sectionIndex + 1).toFloat() / boundSectionCount.toFloat()
-        } else {
-            null
-        }
-        updateLocator(
-            Locator(
-                sectionIndex = sectionIndex,
-                offset = offset,
-                progress = progress,
-            ),
-        )
+        val target = Locator(sectionIndex, offset, sectionIndex.toFloat() / boundSectionCount)
+        pendingPosition = target
+        updateLocator(target)
+        listState.scrollToItem(sectionIndex)
     }
 
     internal fun cachedSection(bookId: Int, sectionIndex: Int): List<TextBlock>? {
@@ -204,26 +194,10 @@ public class ReaderState(
          * Saves and restores [ReaderState] across configuration changes.
          */
         public val Saver: Saver<ReaderState, Any> = listSaver(
-            save = { state: ReaderState ->
-                listOf(
-                    state.locator.sectionIndex,
-                    state.locator.offset,
-                    state.listState.firstVisibleItemIndex,
-                    state.listState.firstVisibleItemScrollOffset,
-                )
-            },
+            save = { state -> listOf(state.locator.sectionIndex, state.locator.offset) },
             restore = { values: List<Int> ->
-                val sectionIndex: Int = values.getOrElse(0) { 0 }
-                val offset: Int = values.getOrElse(1) { 0 }
-                val firstVisible: Int = values.getOrElse(2) { sectionIndex }
-                val firstVisibleOffset: Int = values.getOrElse(3) { offset }
-                ReaderState(
-                    initialLocator = Locator(sectionIndex = sectionIndex, offset = offset),
-                    initialListState = LazyListState(
-                        firstVisibleItemIndex = firstVisible,
-                        firstVisibleItemScrollOffset = firstVisibleOffset,
-                    ),
-                )
+                // Legacy four-element snapshots stored pixel offsets.
+                ReaderState(Locator(values[0], if (values.size == 2) values[1] else 0))
             },
         )
     }

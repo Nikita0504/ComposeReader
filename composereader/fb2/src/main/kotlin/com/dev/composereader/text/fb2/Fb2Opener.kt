@@ -12,16 +12,19 @@ import com.dev.composereader.text.fb2.cache.Fb2CacheWriter
 import com.dev.composereader.text.fb2.cache.Fb2Index
 import com.dev.composereader.text.fb2.cache.Fb2IndexEntry
 import com.dev.composereader.text.fb2.parser.Fb2Parser
-import com.dev.composereader.text.fb2.parser.Fb2Section
-import com.dev.composereader.text.fb2.parser.ParsedFb2
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okio.FileSystem
 import okio.Path
 import org.kxml2.io.KXmlParser
 import org.xmlpull.v1.XmlPullParser
+
+// Serialize lookup and publication across opener instances, with bounded lock storage.
+private val cacheLocks = List(64) { Mutex() }
 
 /**
  * Opens FB2 files as section-indexed [TextBook] instances using a streaming XML pull parser.
@@ -37,7 +40,9 @@ public class Fb2Opener internal constructor(
 ) : BookOpener {
 
     /**
-     * Opens FB2 books without a disk cache; all parsed sections are kept in memory.
+     * Opens FB2 books without a disk cache; a bounded window of sections stays in memory.
+     * Seeking outside it reopens the source and parses up to the requested window.
+     * Prefer the cache constructor for large books or frequent jumps.
      */
     public constructor() : this({ KXmlParser() }, cacheRoot = null, cacheKeyOf = ::defaultCacheKey)
 
@@ -66,7 +71,9 @@ public class Fb2Opener internal constructor(
         if (root != null) {
             val key: Fb2CacheKey = cacheKeyOf(source)
             val dir: Path = root.resolve(key.dirName)
-            val cache: Fb2Cache = Fb2Cache.openOrNull(dir, key) ?: buildCache(source, key, dir)
+            val cache = cacheLocks[key.dirName.hashCode().mod(cacheLocks.size)].withLock {
+                Fb2Cache.openOrNull(dir, key) ?: buildCache(source, key, dir)
+            }
             val index: Fb2Index = cache.index
             val toc: List<TocEntry> = index.entries.mapIndexedNotNull { i: Int, e: Fb2IndexEntry ->
                 if (e.title != null && !e.continuation) {
@@ -85,28 +92,18 @@ public class Fb2Opener internal constructor(
                 ),
                 toc = toc,
                 sectionCount = index.entries.size,
-                sectionLoader = { i: Int -> cache.loadSection(i) },
+                sectionLoader = { i: Int -> withContext(Dispatchers.IO) { cache.loadSection(i) } },
                 resourceLoader = resources,
                 onClose = { cache.close() },
             )
         } else {
-            val parsed: ParsedFb2 = source.open().use { stream ->
-                Fb2Parser.parse(stream, newParser) { ensureActive() }
-            }
+            val window = Fb2SectionWindow(source, newParser)
+            val metadata = window.index()
             TextBook(
-                metadata = BookMetadata(
-                    title = parsed.metadata.title ?: fallbackTitle,
-                    author = parsed.metadata.author,
-                    coverImageRef = parsed.metadata.coverImageRef,
-                ),
-                toc = parsed.sections.mapIndexed { index: Int, section: Fb2Section ->
-                    TocEntry(
-                        title = section.title ?: "Section ${index + 1}",
-                        locator = Locator(sectionIndex = index),
-                    )
-                },
-                sectionCount = parsed.sections.size,
-                sectionLoader = { index: Int -> parsed.sections[index].blocks },
+                metadata = metadata.copy(title = metadata.title ?: fallbackTitle),
+                toc = window.toc,
+                sectionCount = window.toc.size,
+                sectionLoader = window::load,
                 resourceLoader = resources,
             )
         }
@@ -132,7 +129,7 @@ public class Fb2Opener internal constructor(
             }
             fileSystem.atomicMove(tmp, dir)
         } finally {
-            runCatching { fileSystem.deleteRecursively(tmp, mustExist = false) }
+            fileSystem.deleteRecursively(tmp, mustExist = false)
         }
         return checkNotNull(Fb2Cache.openOrNull(dir, key)) { "FB2 cache is unreadable" }
     }

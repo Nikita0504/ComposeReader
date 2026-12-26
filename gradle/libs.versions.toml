@@ -48,5 +48,6 @@ composereader-android-application = { id = "composereader.android.application" }
 composereader-android-application-compose = { id = "composereader.android.application.compose" }
 composereader-android-library = { id = "composereader.android.library" }
 composereader-android-library-compose = { id = "composereader.android.library.compose" }
+composereader-jvm-library = { id = "composereader.jvm.library" }
 
 

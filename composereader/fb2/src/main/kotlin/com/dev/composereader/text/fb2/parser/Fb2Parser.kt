@@ -45,6 +45,7 @@ internal object Fb2Parser {
         newParser: PullParserFactory = { KXmlParser() },
         maxSectionChars: Int = DEFAULT_MAX_SECTION_CHARS,
         checkCancelled: () -> Unit = {},
+        stopRequested: () -> Boolean = { false },
         onSection: (Fb2Section) -> Unit,
     ): BookMetadata {
         require(maxSectionChars > 0) { "maxSectionChars must be positive" }
@@ -150,9 +151,10 @@ internal object Fb2Parser {
                     }
                 }
             }
+            if (stopRequested()) break
             event = parser.nextTolerant()
         }
-        flush()
+        if (!stopRequested()) flush()
         return BookMetadata(
             title = bookTitle?.takeIf { it.isNotBlank() },
             author = author?.takeIf { it.isNotBlank() },

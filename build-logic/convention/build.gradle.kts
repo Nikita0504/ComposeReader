@@ -48,5 +48,9 @@ gradlePlugin {
             id = libs.plugins.composereader.android.library.compose.get().pluginId
             implementationClass = "AndroidLibraryComposeConventionPlugin"
         }
+        register("jvmLibrary") {
+            id = libs.plugins.composereader.jvm.library.get().pluginId
+            implementationClass = "JvmLibraryConventionPlugin"
+        }
     }
 }

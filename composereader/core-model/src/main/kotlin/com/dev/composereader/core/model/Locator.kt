@@ -7,13 +7,12 @@ package com.dev.composereader.core.model
  * [Book.loadSection] and is valid for the lifetime of an opened [Book] with the same
  * sectioning. Applications should persist it together with a stable book identifier.
  *
- * [offset] is renderer-defined and opaque to the core model. The built-in Compose
- * text renderer stores a scroll offset in pixels, so restoring [offset] is best-effort
- * and may land at a different place after font, layout, or screen-size changes.
- * Restoring by [sectionIndex] is reliable.
+ * [offset] counts UTF-16 code units (Kotlin String indices) in concatenated heading
+ * and paragraph text, without separators. Images contribute zero. A renderer restores
+ * the line containing the character, subject to scrolling limits.
  *
  * @property sectionIndex Index of the section loaded by [Book.loadSection].
- * @property offset Renderer-defined offset inside the section.
+ * @property offset Character offset inside the section.
  * @property progress Optional normalized reading progress, or `null` when unknown.
  */
 public data class Locator(
