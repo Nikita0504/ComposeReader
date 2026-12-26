@@ -1,21 +1,26 @@
 package com.dev.composereader
 
 import com.android.build.api.dsl.LibraryExtension
+import com.android.build.api.variant.LibraryAndroidComponentsExtension
 import java.net.URI
 import org.gradle.api.Project
 import org.gradle.api.plugins.JavaPluginExtension
 import org.gradle.api.publish.PublishingExtension
 import org.gradle.api.publish.maven.MavenPublication
+import org.gradle.api.tasks.bundling.Jar
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.create
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.maven
+import org.gradle.kotlin.dsl.register
+import org.gradle.kotlin.dsl.withType
 import org.gradle.plugins.signing.SigningExtension
 
 private const val PROJECT_URL = "https://github.com/Nikita0504/ComposeReader"
 
 internal fun Project.configureJvmMavenPublishing() {
     pluginManager.apply("maven-publish")
+    includeLicenseInJars()
     prepareSigning()
     afterEvaluate {
         val softwareComponents = components
@@ -40,6 +45,16 @@ internal fun Project.configureJvmMavenPublishing() {
 
 internal fun Project.configureAndroidMavenPublishing() {
     pluginManager.apply("maven-publish")
+    includeLicenseInJars()
+    extensions.configure<LibraryAndroidComponentsExtension> {
+        onVariants(selector().withBuildType("release")) { variant ->
+            val copyLicense = tasks.register<CopyLicenseAsset>("copyReleaseLicenseAsset") {
+                licenseFile.set(rootProject.layout.projectDirectory.file("LICENSE"))
+                outputDirectory.set(layout.buildDirectory.dir("generated/licenseAssets/release"))
+            }
+            variant.sources.assets?.addGeneratedSourceDirectory(copyLicense, CopyLicenseAsset::outputDirectory)
+        }
+    }
     prepareSigning()
     extensions.configure<LibraryExtension> {
         publishing {
@@ -63,6 +78,18 @@ internal fun Project.configureAndroidMavenPublishing() {
         }
         configureRemoteRepository()
         configureSigning()
+    }
+}
+
+private fun Project.includeLicenseInJars() {
+    val license = rootProject.layout.projectDirectory.file("LICENSE")
+    val licenseDirectory = "META-INF/composereader/$name"
+    tasks.withType<Jar>().configureEach {
+        if (name == "jar" || name == "sourcesJar" || name == "sourceReleaseJar") {
+            from(license) {
+                into(licenseDirectory)
+            }
+        }
     }
 }
 

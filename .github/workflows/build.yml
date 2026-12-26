@@ -1,0 +1,64 @@
+name: Build and verify ComposeReader
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Install Android SDK
+        run: bash scripts/install-android-sdk.sh
+      - name: Run tests and build APK and Maven artifacts
+        env:
+          AUDIT_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
+        run: |
+          group="com.github.${GITHUB_REPOSITORY%/*}.${GITHUB_REPOSITORY#*/}"
+          ./gradlew --no-daemon test assembleDebug publishToMavenLocal \
+            "-Dmaven.repo.local=$RUNNER_TEMP/compose-reader-maven" \
+            "-Pgroup=$group" "-Pversion=$AUDIT_VERSION"
+          pwsh -NoProfile -File scripts/check-publication.ps1 "$RUNNER_TEMP/compose-reader-maven" "$group" "$AUDIT_VERSION"
+      - name: Upload sample APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-reader-sample
+          path: sample/build/outputs/apk/debug/sample-debug.apk
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: compose-reader-sample
+      - name: Attach sample APK to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mv sample-debug.apk compose-reader-sample.apk
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" compose-reader-sample.apk --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" compose-reader-sample.apk --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --draft --prerelease --generate-notes
+          fi

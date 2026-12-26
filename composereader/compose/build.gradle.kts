@@ -14,6 +14,7 @@ android {
 
 dependencies {
     api(project(":composereader:core-model"))
+    api(platform(libs.androidx.compose.bom))
 
     api(libs.androidx.compose.runtime)
     api(libs.androidx.compose.ui)
