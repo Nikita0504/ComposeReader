@@ -3,7 +3,7 @@ package com.dev.composereader.sample
 internal val demoText = """
     ComposeReader TXT demo
 
-    This file is an in-memory string. Press "Open file" to load a real .txt or .fb2
+    This demo is an in-memory string. From the library, open a real .txt or .fb2
     file from your device through the Storage Access Framework.
 
     The TXT opener indexes byte offsets once and then loads one section on demand.
@@ -13,7 +13,7 @@ internal val demoText = """
     as safe section boundaries. UTF-8 and windows-1251 characters are never split in
     the middle because boundaries are placed on newline bytes.
 
-    Use Prev / Next, the section slider, or the "Jump..." button to navigate.
+    Use Prev / Next or Jump to navigate.
     Navigation goes through ReaderState.goToSection / nextSection / previousSection.
     The renderer asks the book for one section at a time and prefetches its neighbors.
 
@@ -27,9 +27,8 @@ internal val demoText = """
     internal links. Clicking a link calls TextBookRenderer.onLinkClick and shows a
     snackbar with the link reference.
 
-    Try switching between TXT demo, FB2 demo and a real file. ReaderState is recreated
-    for every source via rememberSaveable(format, selectedUriString, saver = Saver),
-    so the reading position starts from section one unless configuration changes.
+    Open Marks to save this position, change the text size with Aa, then return
+    to the bookmark. A bookmark stores a character offset within the section.
 
     If a file cannot be opened, the error is shown instead of crashing the app.
     Unsupported extensions are rejected by canOpen() before any parsing starts.
@@ -39,10 +38,12 @@ internal val demoText = """
 
     For large FB2 books the parser stores sections in a disk cache keyed by size and
     modification time. The index is small and loading a section reads only its byte
-    range. TXT sections are split on paragraph boundaries with a hard size cap.
+    range. TXT sections target a byte size and end at a line break.
 
-    TXT has no real table of contents, so the opener creates TocEntry values named
-    Section 1, Section 2 and so on. FB2 uses real section titles, shown in the TOC.
+    TXT uses numbered sections. FB2 exposes chapter titles in Contents.
+
+    Try the TXT + FB2 collection from the library to scroll from this document
+    straight into the FB2 volume in the same reader.
 
     BookSource is intentionally not sealed. This sample defines UriBookSource outside
     core-model and still uses the same ReaderRegistry pipeline.
@@ -72,8 +73,7 @@ internal val demoFb2 = """
           <p>This paragraph has <strong>bold</strong>, <emphasis>italic</emphasis>,
           <strikethrough>struck</strikethrough> and <a href="https://example.com">link</a> spans.</p>
           <p>It also has an internal <a href="#n1">footnote link</a> handled by onLinkClick.</p>
-          <p>The FB2 parser is a small pure-Kotlin tokenizer, so it works on Android where
-          StAX is unavailable.</p>
+          <p>The FB2 parser streams XML and loads embedded resources on demand.</p>
         </section>
         <section>
           <title><p>Chapter Two</p></title>
